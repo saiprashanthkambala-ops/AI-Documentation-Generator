@@ -366,3 +366,24 @@ def restore(project_id: int, revision_id: int, db: Session = Depends(get_db)):
     project = _project(project_id, db)
     revision, _ = restore_revision(project, db, revision_id)
     return _action_payload(project, db, f"Revision V{revision.version_number} restored.")
+
+
+@router.get("/{project_id}/revisions/{revision_id}")
+def get_revision(project_id: int, revision_id: int, db: Session = Depends(get_db)):
+    project = _project(project_id, db)
+    revision = (
+        db.query(DocumentationRevision)
+        .filter_by(id=revision_id, project_id=project.id)
+        .first()
+    )
+    if not revision:
+        raise HTTPException(status_code=404, detail="Revision not found.")
+    return {
+        "id": revision.id,
+        "version_number": revision.version_number,
+        "parent_revision_id": revision.parent_revision_id,
+        "content": revision.content,
+        "operation": revision.operation,
+        "summary": revision.change_summary,
+        "created_at": revision.created_at,
+    }

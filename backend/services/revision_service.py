@@ -191,6 +191,7 @@ def serialize_revision(revision: DocumentationRevision, current_id: int | None) 
         "parent_revision_id": revision.parent_revision_id,
         "operation": revision.operation,
         "summary": revision.change_summary,
+        "content": revision.content,
         "created_at": revision.created_at,
         "current": revision.id == current_id,
     }

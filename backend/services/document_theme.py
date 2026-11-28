@@ -17,8 +17,8 @@ DEFAULT_THEME: dict[str, str] = {
     "border": "#d8e0ea",
     "code_bg": "#101827",
     "code_text": "#e2e8f0",
-    "font_family": "Times New Roman, Georgia, serif",
-    "heading_font": "Times New Roman, Georgia, serif",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
     "heading_color": "#243447",
     "font_size": "0.98rem",
     "heading_size": "normal",
@@ -57,8 +57,8 @@ DARK_THEME: dict[str, str] = {
     "border": "#334155",
     "code_bg": "#020617",
     "code_text": "#e2e8f0",
-    "font_family": "Times New Roman, Georgia, serif",
-    "heading_font": "Times New Roman, Georgia, serif",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
     "heading_color": "#93c5fd",
     "font_size": "0.98rem",
     "heading_size": "normal",
@@ -147,6 +147,9 @@ HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 FONT_ALIASES: dict[str, str] = {
     "arial": "Arial, Helvetica, sans-serif",
     "helvetica": "Helvetica, Arial, sans-serif",
+    "century": "Century Gothic, Century, sans-serif",
+    "century gothic": "Century Gothic, Century, sans-serif",
+    "inter": "Inter, Arial, Helvetica, sans-serif",
     "times": "Times New Roman, Georgia, serif",
     "times new roman": "Times New Roman, Georgia, serif",
     "serif": "Georgia, Times New Roman, serif",
@@ -163,13 +166,13 @@ FONT_ALIASES: dict[str, str] = {
 def sanitize_font(font_str: str) -> str:
     cleaned = str(font_str or "").strip().strip("'\"")
     if not cleaned:
-        return "Times New Roman, Georgia, serif"
+        return "Arial, Helvetica, sans-serif"
     alias = FONT_ALIASES.get(cleaned.lower())
     if alias:
         return alias
     if re.fullmatch(r"^[a-zA-Z0-9\s,\-_]+$", cleaned):
         return cleaned
-    return "Times New Roman, Georgia, serif"
+    return "Arial, Helvetica, sans-serif"
 
 
 def normalize_theme(value: Any, current: Any = None) -> dict[str, str]:

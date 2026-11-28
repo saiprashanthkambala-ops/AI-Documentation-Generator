@@ -182,6 +182,19 @@ def _font_path(*candidates: str) -> str | None:
 
 def _pdf_fonts(font_family: str = "") -> tuple[str, str, str]:
     font_lower = font_family.lower()
+    if "century" in font_lower:
+        reg_c = _font_path(r"C:\\Windows\\Fonts\\GOTHIC.TTF", r"C:\\Windows\\Fonts\\century.ttf")
+        bold_c = _font_path(r"C:\\Windows\\Fonts\\GOTHICB.TTF", r"C:\\Windows\\Fonts\\centuryb.ttf")
+        if reg_c and bold_c:
+            try:
+                if "DocCentury" not in pdfmetrics.getRegisteredFontNames():
+                    pdfmetrics.registerFont(TTFont("DocCentury", reg_c))
+                    pdfmetrics.registerFont(TTFont("DocCenturyBold", bold_c))
+                return "DocCentury", "DocCenturyBold", "Courier"
+            except Exception:
+                pass
+        return "Helvetica", "Helvetica-Bold", "Courier"
+
     if "times" in font_lower or ("serif" in font_lower and "sans" not in font_lower):
         return "Times-Roman", "Times-Bold", "Courier"
     if "courier" in font_lower or "mono" in font_lower:
@@ -299,7 +312,10 @@ def markdown_to_pdf(markdown: str, document_name: str = "Documentation") -> byte
 
 def _pil_fonts(font_family: str = "") -> tuple[ImageFont.ImageFont, ImageFont.ImageFont, ImageFont.ImageFont]:
     font_lower = font_family.lower()
-    if "times" in font_lower or ("serif" in font_lower and "sans" not in font_lower):
+    if "century" in font_lower:
+        reg_candidate = r"C:\\Windows\\Fonts\\GOTHIC.TTF"
+        bold_candidate = r"C:\\Windows\\Fonts\\GOTHICB.TTF"
+    elif "times" in font_lower or ("serif" in font_lower and "sans" not in font_lower):
         reg_candidate = r"C:\\Windows\\Fonts\\times.ttf"
         bold_candidate = r"C:\\Windows\\Fonts\\timesbd.ttf"
     else:

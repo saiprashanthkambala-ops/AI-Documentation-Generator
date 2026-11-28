@@ -101,6 +101,7 @@ class RevisionSummary(BaseModel):
     parent_revision_id: Optional[int] = None
     operation: str
     summary: str
+    content: Optional[str] = None
     created_at: datetime
     current: bool = False
 

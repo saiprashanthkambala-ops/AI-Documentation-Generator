@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from backend.config import settings
 from backend.database.db import get_db
-from backend.database.models import Project, ProjectVersion, DocumentationVersion, ChangeReport
+from backend.database.models import Project, ProjectVersion, DocumentationVersion, ChangeReport, DocumentationRevision
 from backend.services.intelligence import manifest, compare, impact, documentation_plan
 from backend.schemas.schemas import (
     GenerateResponse,
@@ -406,10 +406,18 @@ def _safe_project_name(project: Project) -> str:
 
 
 @router.get("/projects/{project_id}/download")
-def download_documentation(project_id: int, db: Session = Depends(get_db)):
+def download_documentation(
+    project_id: int,
+    revision_id: int | None = Query(None),
+    db: Session = Depends(get_db),
+):
     """Download the currently selected documentation revision as Markdown."""
     project = _project_for_download(project_id, db)
-    revision = current_revision(project, db)
+    revision = None
+    if revision_id:
+        revision = db.query(DocumentationRevision).filter_by(id=revision_id, project_id=project.id).first()
+    if not revision:
+        revision = current_revision(project, db)
     filename = f"{_safe_project_name(project)}_README.md"
     return PlainTextResponse(
         content=revision.content,
@@ -419,10 +427,18 @@ def download_documentation(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/projects/{project_id}/download/pdf")
-def download_documentation_pdf(project_id: int, db: Session = Depends(get_db)):
+def download_documentation_pdf(
+    project_id: int,
+    revision_id: int | None = Query(None),
+    db: Session = Depends(get_db),
+):
     """Render the currently selected documentation revision as PDF."""
     project = _project_for_download(project_id, db)
-    revision = current_revision(project, db)
+    revision = None
+    if revision_id:
+        revision = db.query(DocumentationRevision).filter_by(id=revision_id, project_id=project.id).first()
+    if not revision:
+        revision = current_revision(project, db)
     try:
         payload = markdown_to_pdf(revision.content, project.name)
     except ExportError as exc:
@@ -438,10 +454,18 @@ def download_documentation_pdf(project_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/projects/{project_id}/download/jpg")
-def download_documentation_jpg(project_id: int, db: Session = Depends(get_db)):
+def download_documentation_jpg(
+    project_id: int,
+    revision_id: int | None = Query(None),
+    db: Session = Depends(get_db),
+):
     """Render the currently selected documentation revision as one long JPG."""
     project = _project_for_download(project_id, db)
-    revision = current_revision(project, db)
+    revision = None
+    if revision_id:
+        revision = db.query(DocumentationRevision).filter_by(id=revision_id, project_id=project.id).first()
+    if not revision:
+        revision = current_revision(project, db)
     try:
         payload = markdown_to_jpg(revision.content, project.name)
     except ExportError as exc:

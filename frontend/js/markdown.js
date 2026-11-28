@@ -51,9 +51,10 @@ function buildDocSidebar(markdown) {
     const regex = /^## (.+)$/gm;
     let match;
     while ((match = regex.exec(markdown)) !== null) {
-        const title = match[1].replace(/\*\*/g, "");
+        const title = match[1].replace(/\*\*/g, "").trim();
+        if (!title) continue;
         const id = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
-        headings.push({ title, id });
+        headings.push({ title, id: id || ("section-" + (headings.length + 1)) });
     }
     return headings;
 }

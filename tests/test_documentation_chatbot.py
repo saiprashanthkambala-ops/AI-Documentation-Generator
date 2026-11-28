@@ -464,3 +464,134 @@ def test_ui_contract_has_frosted_glass_sparkle_animation():
     assert "hideDocEditingAnimation" in js
 
 
+def test_default_document_theme_font_is_sans_serif():
+    from backend.services.document_theme import DEFAULT_THEME, FONT_ALIASES, DARK_THEME, sanitize_font
+
+    assert "Times New Roman" not in DEFAULT_THEME["font_family"]
+    assert DEFAULT_THEME["font_family"] == "Arial, Helvetica, sans-serif"
+    assert DEFAULT_THEME["heading_font"] == "Arial, Helvetica, sans-serif"
+    assert DARK_THEME["font_family"] == "Arial, Helvetica, sans-serif"
+
+    assert "century" in FONT_ALIASES
+    assert "Century" in FONT_ALIASES["century"]
+    assert sanitize_font("century") == "Century Gothic, Century, sans-serif"
+    assert sanitize_font("Arial") == "Arial, Helvetica, sans-serif"
+
+
+def test_get_project_revision_endpoint_and_switching(tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.database.db import get_db, Base
+    from backend.database.models import Project, DocumentationRevision
+
+    db_path = tmp_path / "test_rev.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        db = TestingSession()
+        project = Project(
+            name="Revision Switching Test",
+            file_count=2,
+            file_list="main.py",
+            status="completed",
+            generated_documentation="# V1 Original Content (Arial)",
+        )
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        rev1 = create_revision(project, db, "# V1 Original Content (Arial)", "GENERATE", "Original document")
+        rev2 = create_revision(
+            project,
+            db,
+            "<!-- DOC_THEME: {\"font_family\": \"Century Gothic, Century, sans-serif\"} -->\n# V2 Content",
+            "STYLE_DOCUMENT",
+            "Updated font to Century",
+        )
+        p_id = project.id
+        r1_id = rev1.id
+        r2_id = rev2.id
+        db.close()
+
+        client = TestClient(app)
+
+        # 1. Fetch revision 1
+        res1 = client.get(f"/api/projects/{p_id}/revisions/{r1_id}")
+        assert res1.status_code == 200
+        d1 = res1.json()
+        assert d1["version_number"] == 1
+        assert d1["content"] == "# V1 Original Content (Arial)"
+        assert d1["summary"] == "Original document"
+
+        # 2. Fetch revision 2
+        res2 = client.get(f"/api/projects/{p_id}/revisions/{r2_id}")
+        assert res2.status_code == 200
+        d2 = res2.json()
+        assert d2["version_number"] == 2
+        assert "Century" in d2["content"]
+
+        # 3. Workspace should include both revisions with content populated
+        res_ws = client.get(f"/api/projects/{p_id}/workspace")
+        assert res_ws.status_code == 200
+        ws_data = res_ws.json()
+        assert len(ws_data["revisions"]) == 2
+        assert ws_data["revisions"][0]["content"] is not None
+        assert ws_data["revisions"][1]["content"] is not None
+
+        # 4. Download endpoints accept revision_id
+        res_pdf = client.get(f"/api/projects/{p_id}/download/pdf?revision_id={r1_id}")
+        assert res_pdf.status_code == 200
+        assert res_pdf.headers["content-type"] == "application/pdf"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_ui_contracts_toc_and_double_sparkles():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    html = (root / "frontend" / "documentation.html").read_text(encoding="utf-8")
+    js = (root / "frontend" / "js" / "documentation.js").read_text(encoding="utf-8")
+
+    # Sidebar TOC CSS contracts (preventing concatenation and horizontal overflow)
+    assert "#tocNav" in css
+    assert "overflow-wrap: anywhere" in css
+    assert "word-break: normal" in css
+    assert "white-space: normal" in css
+    assert "display: block" in css
+
+    # Revision Card clickable & cursor pointer
+    assert ".revision-item" in css
+    assert "cursor: pointer" in css
+    assert "selectRevision" in js
+    assert "viewingRevisionId" in js
+
+    # Double-sparkle frosted glass animation contracts
+    assert "doc-sparkle-large" in css
+    assert "doc-sparkle-orbit-track" in css
+    assert "doc-sparkle-small" in css
+    assert "doc-content-wrapper.editing" in css
+    assert "docLargeSparkleRotate" in css
+    assert "docSmallSparkleOrbit" in css
+    assert "docSmallSparkleTwinkle" in css
+
+    assert "doc-sparkle-large" in html
+    assert "doc-sparkle-orbit-track" in html
+    assert "doc-sparkle-small" in html
+    assert "docEditingLabel" in html
+    assert "docContentWrapper" in html
+
+
+

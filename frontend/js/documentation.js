@@ -5,8 +5,11 @@
 let currentProjectId = null;
 let currentMarkdown = "";
 let workspaceState = null;
+let viewingRevisionId = null;
 let revisionModal = null;
 let infoModal = null;
+let docEditingTimeout = null;
+let isChatSubmitting = false;
 
 document.addEventListener("DOMContentLoaded", () => {
     checkGeminiStatus();
@@ -58,6 +61,7 @@ async function loadDocumentation(projectId) {
 async function loadWorkspace() {
     const workspace = await apiRequest("/api/projects/" + currentProjectId + "/workspace");
     workspaceState = workspace;
+    viewingRevisionId = workspace.current_revision_id;
     currentMarkdown = workspace.current_documentation;
 
     document.getElementById("noDoc").classList.add("d-none");
@@ -71,16 +75,15 @@ async function loadWorkspace() {
     updateRevisionButtons(workspace);
 }
 
-let docEditingTimeout = null;
-
-function showDocEditingAnimation(title = "Live Document Editing", subtitle = "Applying requested changes and updating live preview...") {
+function showDocEditingAnimation(label = "Updating documentation...") {
     const overlay = document.getElementById("docEditingOverlay");
-    if (!overlay) return;
-    const titleEl = document.getElementById("docEditingTitle");
-    const subEl = document.getElementById("docEditingSubtitle");
-    if (titleEl) titleEl.textContent = title;
-    if (subEl) subEl.textContent = subtitle;
-    overlay.classList.add("active");
+    const wrapper = document.getElementById("docContentWrapper");
+    const labelEl = document.getElementById("docEditingLabel");
+
+    if (labelEl) labelEl.textContent = label;
+    if (wrapper) wrapper.classList.add("editing");
+    if (overlay) overlay.classList.add("active");
+
     if (docEditingTimeout) clearTimeout(docEditingTimeout);
     // Guarantee overlay is never stuck blurred even if an unexpected error occurs
     docEditingTimeout = setTimeout(() => {
@@ -94,9 +97,9 @@ function hideDocEditingAnimation() {
         docEditingTimeout = null;
     }
     const overlay = document.getElementById("docEditingOverlay");
-    if (overlay) {
-        overlay.classList.remove("active");
-    }
+    const wrapper = document.getElementById("docContentWrapper");
+    if (wrapper) wrapper.classList.remove("editing");
+    if (overlay) overlay.classList.remove("active");
 }
 
 function applyDocumentTheme(markdown) {
@@ -111,14 +114,15 @@ function applyDocumentTheme(markdown) {
         border: "#d8e0ea",
         code_bg: "#101827",
         code_text: "#e2e8f0",
-        font_family: "Times New Roman, Georgia, serif",
-        heading_font: "Times New Roman, Georgia, serif",
+        font_family: "Arial, Helvetica, sans-serif",
+        heading_font: "Arial, Helvetica, sans-serif",
         heading_color: "#243447",
         font_size: "0.98rem",
         heading_size: "normal",
         paragraph_spacing: "1rem",
         theme_mode: "light"
     };
+
     const match = String(markdown || "").match(/^\s*<!--\s*DOC_THEME:\s*(\{.*\})\s*-->\s*$/m);
     let theme = { ...defaults };
     if (match) {
@@ -126,11 +130,21 @@ function applyDocumentTheme(markdown) {
             const candidate = JSON.parse(match[1]);
             for (const [key, value] of Object.entries(candidate)) {
                 if (typeof value === "string" && value.trim()) {
-                    theme[key] = value.trim();
+                    let val = value.trim();
+                    if (key === "font_family" || key === "heading_font") {
+                        const low = val.toLowerCase();
+                        if (low === "century" || low === "century gothic") {
+                            val = "Century Gothic, Century, sans-serif";
+                        } else if (low === "arial" || low === "helvetica") {
+                            val = "Arial, Helvetica, sans-serif";
+                        }
+                    }
+                    theme[key] = val;
                 }
             }
         } catch (_) {}
     }
+
     const el = document.getElementById("docContent");
     if (!el) return;
     for (const [key, value] of Object.entries(theme)) {
@@ -139,6 +153,7 @@ function applyDocumentTheme(markdown) {
 }
 
 function renderDocumentation(markdown) {
+    currentMarkdown = markdown;
     const words = countWords(markdown);
     const sections = (markdown.match(/^## /gm) || []).length;
     document.getElementById("statWords").textContent = words.toLocaleString();
@@ -148,11 +163,15 @@ function renderDocumentation(markdown) {
 
     applyDocumentTheme(markdown);
     document.getElementById("docContent").innerHTML = markdownToHtml(markdown);
+
     const headings = buildDocSidebar(markdown);
-    document.getElementById("tocNav").innerHTML = headings.map(h =>
-        '<a href="#' + h.id + '" onclick="scrollToHeading(' + JSON.stringify(h.id) + '); return false;">' +
-        escapeHtml(h.title) + "</a>"
-    ).join("");
+    const tocNav = document.getElementById("tocNav");
+    if (tocNav) {
+        tocNav.innerHTML = headings.map(h =>
+            '<a class="toc-link" href="#' + escapeHtml(h.id) + '" onclick="scrollToHeading(' + JSON.stringify(h.id) + '); return false;" title="' + escapeHtml(h.title) + '">' +
+            escapeHtml(h.title) + "</a>"
+        ).join("");
+    }
 
     document.querySelectorAll("#docContent h2").forEach((h2, i) => {
         if (headings[i]) h2.id = headings[i].id;
@@ -172,27 +191,79 @@ function scrollToHeading(id) {
 
 function renderRevisionHistory(revisions) {
     document.getElementById("revisionCount").textContent = revisions.length;
-    document.getElementById("currentRevisionLabel").textContent =
-        workspaceState?.current_revision_id ? "V" + getCurrentVersionNumber(workspaceState.revisions) : "V1";
+    const activeRev = (revisions || []).find(r => r.id === viewingRevisionId) ||
+                      (revisions || []).find(r => r.current) ||
+                      (revisions || [])[0];
+    const versionNum = activeRev ? activeRev.version_number : getCurrentVersionNumber(revisions);
+
+    const currentLabel = document.getElementById("currentRevisionLabel");
+    if (currentLabel) currentLabel.textContent = "V" + versionNum;
+    const exportLabel = document.getElementById("exportRevisionLabel");
+    if (exportLabel) exportLabel.textContent = "V" + versionNum;
 
     const list = document.getElementById("revisionList");
+    if (!list) return;
+
     if (!revisions.length) {
         list.innerHTML = '<div class="text-muted small py-2">No revisions yet.</div>';
         return;
     }
 
     list.innerHTML = revisions.map(revision => {
-        const active = revision.current ? " active" : "";
-        const restore = revision.current
+        const isViewing = revision.id === (viewingRevisionId || workspaceState?.current_revision_id);
+        const activeClass = isViewing ? " active" : "";
+        const currentBadge = revision.current
+            ? '<span class="badge bg-secondary revision-current-badge">Current</span>'
+            : "";
+        const restoreBtn = revision.current
             ? ""
-            : '<button class="btn btn-sm btn-outline-secondary revision-restore" onclick="restoreRevision(' + revision.id + ')">Restore</button>';
-        return '<div class="revision-item' + active + '">' +
+            : '<button type="button" class="btn btn-sm btn-outline-secondary revision-restore" onclick="event.stopPropagation(); restoreRevision(' + revision.id + ')">Restore</button>';
+
+        const summaryText = revision.change_summary || revision.summary || "Documentation revision";
+
+        return '<div class="revision-item' + activeClass + '" role="button" tabindex="0" onclick="selectRevision(' + revision.id + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();selectRevision(' + revision.id + ');}">' +
             '<div class="revision-main">' +
-            '<div class="fw-semibold">V' + revision.version_number + " · " + escapeHtml(revision.operation) + "</div>" +
-            '<div class="small text-muted">' + escapeHtml(revision.summary || "Documentation revision") + "</div>" +
-            '<div class="small text-muted mt-1">' + formatDate(revision.created_at) + "</div>" +
-            "</div>" + restore + "</div>";
+                '<div class="d-flex align-items-center gap-2">' +
+                    '<span class="fw-semibold">V' + revision.version_number + " · " + escapeHtml(revision.operation) + "</span>" +
+                    currentBadge +
+                "</div>" +
+                '<div class="small text-muted text-truncate">' + escapeHtml(summaryText) + "</div>" +
+                '<div class="small text-muted mt-1">' + formatDate(revision.created_at) + "</div>" +
+            "</div>" +
+            restoreBtn +
+        "</div>";
     }).join("");
+}
+
+async function selectRevision(revisionId) {
+    if (!workspaceState) return;
+    let rev = (workspaceState.revisions || []).find(r => r.id === revisionId);
+
+    // If content not yet loaded on this item, fetch the revision detail
+    if (!rev || !rev.content) {
+        try {
+            rev = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
+            const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
+            if (existing && rev?.content) {
+                existing.content = rev.content;
+            }
+        } catch (err) {
+            showToast("Failed to switch revision: " + err.message, "error");
+            return;
+        }
+    }
+
+    if (!rev || !rev.content) return;
+
+    viewingRevisionId = rev.id;
+    renderDocumentation(rev.content);
+
+    const currentLabel = document.getElementById("currentRevisionLabel");
+    if (currentLabel) currentLabel.textContent = "V" + rev.version_number;
+    const exportLabel = document.getElementById("exportRevisionLabel");
+    if (exportLabel) exportLabel.textContent = "V" + rev.version_number;
+
+    renderRevisionHistory(workspaceState.revisions);
 }
 
 function renderChatMessages(messages) {
@@ -234,8 +305,6 @@ function renderChatMessage(message) {
         "</div>";
 }
 
-let isChatSubmitting = false;
-
 async function sendChat() {
     if (isChatSubmitting) return;
     const input = document.getElementById("chatInput");
@@ -264,10 +333,13 @@ async function sendChat() {
 
     if (thinking) thinking.hidden = false;
 
+    // Trigger editing animation ONLY on confirmation of a pending proposal
+    const hasPendingProposal = (workspaceState?.messages || []).some(m => m.proposal && m.proposal.status === "PENDING" && m.proposal.operation !== "NO_CHANGE");
     const cleanLower = message.trim().toLowerCase().replace(/[^\w\s]/g, "");
     const isConfirmation = ["yes", "yes please", "apply", "apply change", "apply changes", "apply it", "confirm", "proceed", "sure", "go ahead", "yep", "yeah", "ok", "okay", "do it", "yes do it"].includes(cleanLower) || cleanLower.startsWith("yes ") || cleanLower.startsWith("apply ");
-    if (isConfirmation) {
-        showDocEditingAnimation("Applying Document Changes", "Updating content, styles, and revision history...");
+
+    if (hasPendingProposal && isConfirmation) {
+        showDocEditingAnimation("Updating documentation...");
     }
 
     try {
@@ -336,7 +408,7 @@ function previewProposal(messageId) {
 
 async function applyProposal(messageId) {
     if (!confirm("Apply this documentation change? A new revision will be created, and the previous revision will remain available for Undo.")) return;
-    showDocEditingAnimation("Applying Document Changes", "Creating revision and updating live preview...");
+    showDocEditingAnimation("Updating documentation...");
     try {
         await apiRequest("/api/projects/" + currentProjectId + "/chat/apply", {
             method: "POST",
@@ -429,7 +501,11 @@ async function downloadDoc(format, buttonId) {
         button.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Exporting...';
     }
     try {
-        const res = await fetch("/api/projects/" + currentProjectId + "/download/" + format);
+        let url = "/api/projects/" + currentProjectId + "/download/" + format;
+        if (viewingRevisionId) {
+            url += "?revision_id=" + encodeURIComponent(viewingRevisionId);
+        }
+        const res = await fetch(url);
         if (!res.ok) {
             let message = "Export failed";
             try {
@@ -439,16 +515,16 @@ async function downloadDoc(format, buttonId) {
             throw new Error(message);
         }
         const blob = await res.blob();
-        const url = URL.createObjectURL(blob);
+        const objUrl = URL.createObjectURL(blob);
         const a = document.createElement("a");
-        a.href = url;
+        a.href = objUrl;
         const disp = res.headers.get("Content-Disposition") || "";
         const match = disp.match(/filename="([^"]+)"/i);
         a.download = match ? match[1] : "documentation." + format;
         document.body.appendChild(a);
         a.click();
         a.remove();
-        URL.revokeObjectURL(url);
+        URL.revokeObjectURL(objUrl);
         showToast("Download " + format.toUpperCase() + " started");
     } catch (err) {
         showToast(err.message, "error");
@@ -465,7 +541,10 @@ function renderExportLibrary(workspace) {
     const badge = document.getElementById("exportRevisionLabel");
     if (!list) return;
 
-    const revision = getCurrentVersionNumber(workspace?.revisions || []);
+    const activeRev = (workspace?.revisions || []).find(r => r.id === viewingRevisionId) ||
+                      (workspace?.revisions || []).find(r => r.current) ||
+                      (workspace?.revisions || [])[0];
+    const revision = activeRev ? activeRev.version_number : getCurrentVersionNumber(workspace?.revisions || []);
     if (badge) badge.textContent = "V" + revision;
 
     const files = [
@@ -499,7 +578,8 @@ function renderExportLibrary(workspace) {
 }
 
 function openExportDetails(format) {
-    const revision = getCurrentVersionNumber(workspaceState?.revisions || []);
+    const selectedRev = (workspaceState?.revisions || []).find(r => r.id === viewingRevisionId);
+    const revision = selectedRev ? selectedRev.version_number : getCurrentVersionNumber(workspaceState?.revisions || []);
     const meta = {
         pdf: {
             title: "PDF Document",

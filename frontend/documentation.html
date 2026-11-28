@@ -88,21 +88,21 @@
                 </div>
             </aside>
 
-            <div class="doc-content-wrapper">
+            <div class="doc-content-wrapper" id="docContentWrapper">
                 <article id="docContent" class="doc-preview"></article>
                 <div id="docEditingOverlay" class="doc-editing-overlay">
-                    <div class="doc-editing-card">
-                        <div class="doc-editing-sparkle-container">
-                            <i class="bi bi-stars doc-editing-sparkle-center"></i>
-                            <div class="doc-editing-sparkle-satellite">
-                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 0; left: 50%; transform: translateX(-50%);"></i>
-                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="bottom: 0; left: 50%; transform: translateX(-50%);"></i>
-                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 50%; left: 0; transform: translateY(-50%);"></i>
-                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 50%; right: 0; transform: translateY(-50%);"></i>
+                    <div class="doc-editing-sparkle-scene">
+                        <div class="doc-sparkle-center-wrap">
+                            <svg class="doc-sparkle-large" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                <path d="M12 0 C12 6.627 6.627 12 0 12 C6.627 12 12 17.373 12 24 C12 17.373 17.373 12 24 12 C17.373 12 12 6.627 12 0 Z"/>
+                            </svg>
+                            <div class="doc-sparkle-orbit-track">
+                                <svg class="doc-sparkle-small" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                                    <path d="M12 0 C12 6.627 6.627 12 0 12 C6.627 12 12 17.373 12 24 C12 17.373 17.373 12 24 12 C17.373 12 12 6.627 12 0 Z"/>
+                                </svg>
                             </div>
                         </div>
-                        <h5 class="fw-bold mb-1" id="docEditingTitle">Live Document Editing</h5>
-                        <p class="text-muted small mb-0" id="docEditingSubtitle">Applying requested changes and updating live preview...</p>
+                        <div class="doc-editing-subtle-label" id="docEditingLabel">Updating documentation...</div>
                     </div>
                 </div>
             </div>
