@@ -180,7 +180,13 @@ def _font_path(*candidates: str) -> str | None:
     return next((p for p in candidates if Path(p).exists()), None)
 
 
-def _pdf_fonts() -> tuple[str, str, str]:
+def _pdf_fonts(font_family: str = "") -> tuple[str, str, str]:
+    font_lower = font_family.lower()
+    if "times" in font_lower or ("serif" in font_lower and "sans" not in font_lower):
+        return "Times-Roman", "Times-Bold", "Courier"
+    if "courier" in font_lower or "mono" in font_lower:
+        return "Courier", "Courier-Bold", "Courier"
+
     regular = _font_path(
         r"C:\\Windows\\Fonts\\arial.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -214,12 +220,14 @@ def markdown_to_pdf(markdown: str, document_name: str = "Documentation") -> byte
     if not blocks:
         raise ExportError("No documentation content is available to export.")
 
-    font, bold, mono = _pdf_fonts()
+    font, bold, mono = _pdf_fonts(theme.get("font_family", ""))
     styles = getSampleStyleSheet()
+    h_color = theme.get("heading_color") or theme.get("primary", "#243447")
+    h2_color = theme.get("heading_color") or theme.get("secondary", "#3730a3")
     body = ParagraphStyle("ExportBody", parent=styles["BodyText"], fontName=font, fontSize=10, leading=14.5, textColor=colors.HexColor(theme["text"]), spaceAfter=7)
-    h1 = ParagraphStyle("ExportH1", parent=body, fontName=bold, fontSize=20, leading=24, textColor=colors.HexColor(theme["primary"]), spaceBefore=10, spaceAfter=8)
-    h2 = ParagraphStyle("ExportH2", parent=body, fontName=bold, fontSize=15, leading=19, textColor=colors.HexColor(theme["secondary"]), spaceBefore=12, spaceAfter=6)
-    h3 = ParagraphStyle("ExportH3", parent=body, fontName=bold, fontSize=12, leading=16, spaceBefore=9, spaceAfter=5)
+    h1 = ParagraphStyle("ExportH1", parent=body, fontName=bold, fontSize=20, leading=24, textColor=colors.HexColor(h_color), spaceBefore=10, spaceAfter=8)
+    h2 = ParagraphStyle("ExportH2", parent=body, fontName=bold, fontSize=15, leading=19, textColor=colors.HexColor(h2_color), spaceBefore=12, spaceAfter=6)
+    h3 = ParagraphStyle("ExportH3", parent=body, fontName=bold, fontSize=12, leading=16, textColor=colors.HexColor(h_color), spaceBefore=9, spaceAfter=5)
     quote = ParagraphStyle("ExportQuote", parent=body, leftIndent=12, borderPadding=7, backColor=colors.HexColor(theme["surface"]), borderColor=colors.HexColor(theme["accent"]), borderWidth=1, borderLeft=True)
     code = ParagraphStyle("ExportCode", parent=body, fontName=mono, fontSize=7.8, leading=10, backColor=colors.HexColor(theme["code_bg"]), textColor=colors.HexColor(theme["code_text"]), borderPadding=8)
     bullet = ParagraphStyle("ExportBullet", parent=body, leftIndent=14, firstLineIndent=-9, spaceAfter=3)
@@ -289,9 +297,17 @@ def markdown_to_pdf(markdown: str, document_name: str = "Documentation") -> byte
     return buffer.getvalue()
 
 
-def _pil_fonts() -> tuple[ImageFont.ImageFont, ImageFont.ImageFont, ImageFont.ImageFont]:
-    regular = _font_path(r"C:\\Windows\\Fonts\\arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
-    bold = _font_path(r"C:\\Windows\\Fonts\\arialbd.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
+def _pil_fonts(font_family: str = "") -> tuple[ImageFont.ImageFont, ImageFont.ImageFont, ImageFont.ImageFont]:
+    font_lower = font_family.lower()
+    if "times" in font_lower or ("serif" in font_lower and "sans" not in font_lower):
+        reg_candidate = r"C:\\Windows\\Fonts\\times.ttf"
+        bold_candidate = r"C:\\Windows\\Fonts\\timesbd.ttf"
+    else:
+        reg_candidate = r"C:\\Windows\\Fonts\\arial.ttf"
+        bold_candidate = r"C:\\Windows\\Fonts\\arialbd.ttf"
+
+    regular = _font_path(reg_candidate, "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf")
+    bold = _font_path(bold_candidate, "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf")
     mono = _font_path(r"C:\\Windows\\Fonts\\consola.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf")
 
     def load(path: str | None, size: int) -> ImageFont.ImageFont:
@@ -331,7 +347,7 @@ def markdown_to_jpg(markdown: str, document_name: str = "Documentation", width: 
     if not 1000 <= width <= 2400:
         raise ExportError("JPG export width must be between 1000 and 2400 pixels.")
 
-    regular, bold, mono = _pil_fonts()
+    regular, bold, mono = _pil_fonts(theme.get("font_family", ""))
     regular_size = int(getattr(regular, "size", 18))
     bold_size = int(getattr(bold, "size", 24))
     mono_size = int(getattr(mono, "size", 16))

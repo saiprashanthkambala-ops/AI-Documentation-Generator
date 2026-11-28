@@ -41,13 +41,18 @@ Rules for Document Modification Requests:
   - "make the document smaller", "shorten it", "reduce content", "make it concise" => REWRITE_DOCUMENT.
   - "humanize it", "make it more natural", "make it easier to read" => REWRITE_DOCUMENT.
   - "change the colours", "change colors", "make it more colorful", "try a different colour theme" => STYLE_DOCUMENT.
+  - "change the font to Arial", "use Arial font", "set font to Arial" => STYLE_DOCUMENT with theme font_family "Arial, Helvetica, sans-serif".
+  - "change heading color to navy", "make headings dark blue" => STYLE_DOCUMENT with theme heading_color and primary.
+  - "switch to dark theme", "dark mode" => STYLE_DOCUMENT with dark palette.
   - Short follow-up such as "try" or "make it dark blue" uses recent chat context to pick an appropriate palette.
-- STYLE_DOCUMENT changes presentation only and preserves structure. Return a theme object with: primary, secondary, accent, text, muted, surface, surface_alt, border, code_bg, code_text. Use six-digit hex codes. Target and replacement must be empty.
+- STYLE_DOCUMENT changes presentation only and preserves structure. Return a theme object with colors (primary, secondary, accent, text, muted, surface, surface_alt, border, code_bg, code_text, heading_color) and/or typography (font_family, heading_font, paragraph_spacing). Target and replacement must be empty.
 - When the user asks for a whole-document transformation (REWRITE_DOCUMENT), target MUST be empty and replacement MUST be the COMPLETE revised Markdown document starting with a heading.
 - For targeted edits (REPLACE_TEXT, REWRITE_SECTION, RENAME_HEADING, REMOVE_TEXT, REMOVE_SECTION, ADD_AFTER, ADD_BEFORE):
   - target MUST be an EXACT verbatim substring copied from CURRENT DOCUMENTATION.
   - ADD_AFTER / ADD_BEFORE require an exact anchor from the current document.
   - APPEND uses an empty target and puts new Markdown in replacement.
+- Confirmation Question Rule:
+  - For ANY operation other than NO_CHANGE, your reply MUST describe what you prepared and conclude with a clear confirmation question asking the user if they would like you to apply the changes, e.g. "I have prepared the changes to update the font family to Arial. Would you like me to apply these changes?"
 - For factual additions, use only the supplied source evidence. Never invent technologies or behavior.
 - Do not wrap JSON inside Markdown fences.
 """.strip() + "\n\n--- ACTIVE DOCUMENTATION SKILL ---\n" + load_documentation_default_format_skill() + "\n--- END ACTIVE DOCUMENTATION SKILL ---"
@@ -123,9 +128,14 @@ def _normalize(data: dict[str, Any]) -> dict[str, Any]:
         replacement = ""
     elif operation in {"REWRITE_DOCUMENT", "STYLE_DOCUMENT"}:
         target = ""
+    reply = str(data.get("reply", "")).strip() or "I understood your request, but I could not prepare a safe documentation change."
+    if operation != "NO_CHANGE":
+        lower_reply = reply.lower()
+        if not ("would you like" in lower_reply or "shall i apply" in lower_reply or "confirm" in lower_reply or lower_reply.endswith("?")):
+            reply += "\n\nWould you like me to apply these changes?"
+
     return {
-        "reply": str(data.get("reply", "")).strip()
-        or "I understood your request, but I could not prepare a safe documentation change.",
+        "reply": reply,
         "operation": operation,
         "summary": str(data.get("summary", "")).strip() or "No documentation change proposed.",
         "target": target,

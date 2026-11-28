@@ -288,3 +288,179 @@ def test_extract_json_embedded_in_text():
     assert result is not None
     assert result["operation"] == "NO_CHANGE"
 
+
+def test_style_document_font_family_arial():
+    from backend.services.documentation_assistant import apply_proposal
+    from backend.services.document_theme import extract_theme
+
+    initial_doc = "# Sample Title\n\nThis is sample documentation content."
+    updated, meta = apply_proposal(
+        initial_doc,
+        {
+            "operation": "STYLE_DOCUMENT",
+            "target": "",
+            "replacement": "",
+            "theme": {"font_family": "Arial"},
+        },
+    )
+    theme = extract_theme(updated)
+    assert "Arial" in theme["font_family"]
+    assert "Sample Title" in updated
+    assert "sample documentation content" in updated
+
+
+def test_style_document_heading_color_and_dark_mode():
+    from backend.services.documentation_assistant import apply_proposal
+    from backend.services.document_theme import extract_theme
+
+    initial_doc = "# Title\n\n## Section\n\nText."
+    updated, _ = apply_proposal(
+        initial_doc,
+        {
+            "operation": "STYLE_DOCUMENT",
+            "target": "",
+            "replacement": "",
+            "theme": {
+                "heading_color": "#1e3a8a",
+                "theme_mode": "dark",
+                "surface": "#0f172a",
+                "text": "#f1f5f9",
+            },
+        },
+    )
+    theme = extract_theme(updated)
+    assert theme["heading_color"] == "#1e3a8a"
+    assert theme["theme_mode"] == "dark"
+    assert theme["surface"] == "#0f172a"
+    assert "## Section" in updated
+
+
+def test_chat_confirmation_workflow_yes_and_no(tmp_path, monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.database.db import get_db, Base
+    from backend.database.models import Project, DocumentationRevision, ChatMessage
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    db_path = tmp_path / "test_chat.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    db = TestingSession()
+    project = Project(
+        name="Test Project",
+        file_count=5,
+        file_list="main.py,README.md",
+        status="completed",
+        generated_documentation="# Original Documentation\n\nContent here.",
+    )
+    db.add(project)
+    db.commit()
+    db.refresh(project)
+
+    rev1 = DocumentationRevision(
+        project_id=project.id,
+        version_number=1,
+        content="# Original Documentation\n\nContent here.",
+        operation="INITIAL",
+        change_summary="Initial revision",
+    )
+    db.add(rev1)
+    db.commit()
+    db.refresh(rev1)
+    rev1_id = rev1.id
+
+    # Simulate assistant message with pending proposal
+    pending_proposal = {
+        "reply": "I have prepared the changes to update the font family to Arial across the document. Would you like me to apply these changes?",
+        "operation": "STYLE_DOCUMENT",
+        "summary": "Update font to Arial",
+        "target": "",
+        "replacement": "",
+        "theme": {"font_family": "Arial"},
+        "status": "READY",
+    }
+    asst_msg = ChatMessage(
+        project_id=project.id,
+        revision_id=rev1_id,
+        role="assistant",
+        content=pending_proposal["reply"],
+        proposal_json=json.dumps(pending_proposal),
+    )
+    db.add(asst_msg)
+    db.commit()
+    project_id = project.id
+    db.close()
+
+    client = TestClient(app)
+
+    # 1. User confirms with "Yes"
+    res = client.post(f"/api/projects/{project_id}/chat", json={"message": "Yes, please apply."})
+    assert res.status_code == 200
+    data = res.json()
+    assert data["current_revision_id"] > rev1_id
+    assert "Arial" in data["current_documentation"]
+    assert "applied" in data["message"]["content"].lower()
+
+    # 2. Check rejection workflow on a new proposal
+    db = TestingSession()
+    rev2 = db.query(DocumentationRevision).filter_by(id=data["current_revision_id"]).first()
+    rev2_id = rev2.id
+    new_pending = {
+        "reply": "I can remove Section 2. Would you like me to apply these changes?",
+        "operation": "REMOVE_TEXT",
+        "summary": "Remove Section 2",
+        "target": "Content here.",
+        "replacement": "",
+        "status": "READY",
+    }
+    asst_msg2 = ChatMessage(
+        project_id=project_id,
+        revision_id=rev2_id,
+        role="assistant",
+        content=new_pending["reply"],
+        proposal_json=json.dumps(new_pending),
+    )
+    db.add(asst_msg2)
+    db.commit()
+    db.close()
+
+    res_no = client.post(f"/api/projects/{project_id}/chat", json={"message": "No, cancel that."})
+    assert res_no.status_code == 200
+    data_no = res_no.json()
+    assert data_no["current_revision_id"] == rev2_id
+    assert "Content here." in data_no["current_documentation"]
+    assert "not applied" in data_no["message"]["content"].lower()
+
+    app.dependency_overrides.clear()
+
+
+def test_ui_contract_has_frosted_glass_sparkle_animation():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    html = (root / "frontend" / "documentation.html").read_text(encoding="utf-8")
+    js = (root / "frontend" / "js" / "documentation.js").read_text(encoding="utf-8")
+
+    assert "doc-editing-overlay" in css
+    assert "doc-editing-sparkle-center" in css
+    assert "docSparkleRotate" in css
+    assert "docSparkleTwinkle" in css
+    assert "docEditingOverlay" in html
+    assert "showDocEditingAnimation" in js
+    assert "hideDocEditingAnimation" in js
+
+

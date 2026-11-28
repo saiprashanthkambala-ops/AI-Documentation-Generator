@@ -88,7 +88,24 @@
                 </div>
             </aside>
 
-            <article id="docContent" class="doc-preview"></article>
+            <div class="doc-content-wrapper">
+                <article id="docContent" class="doc-preview"></article>
+                <div id="docEditingOverlay" class="doc-editing-overlay">
+                    <div class="doc-editing-card">
+                        <div class="doc-editing-sparkle-container">
+                            <i class="bi bi-stars doc-editing-sparkle-center"></i>
+                            <div class="doc-editing-sparkle-satellite">
+                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 0; left: 50%; transform: translateX(-50%);"></i>
+                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="bottom: 0; left: 50%; transform: translateX(-50%);"></i>
+                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 50%; left: 0; transform: translateY(-50%);"></i>
+                                <i class="bi bi-sparkle doc-editing-sparkle-star" style="top: 50%; right: 0; transform: translateY(-50%);"></i>
+                            </div>
+                        </div>
+                        <h5 class="fw-bold mb-1" id="docEditingTitle">Live Document Editing</h5>
+                        <p class="text-muted small mb-0" id="docEditingSubtitle">Applying requested changes and updating live preview...</p>
+                    </div>
+                </div>
+            </div>
 
             <aside class="chat-panel">
                 <div class="chat-header">

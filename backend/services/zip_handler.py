@@ -29,6 +29,8 @@ _PRIORITY_FILENAMES = {
 
 _PRIORITY_KEYWORDS = ("main", "app", "index", "server", "router", "route", "model", "schema", "service")
 
+_SCAN_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
+
 
 def validate_zip(path: str | Path, size: int) -> tuple[bool, str]:
     limit_bytes = settings.MAX_ZIP_SIZE_MB * 1024 * 1024
@@ -76,9 +78,19 @@ def extract_zip(zip_path: str | Path, extract_to: str | Path) -> tuple[int, list
     return len(files), files
 
 
-def scan_project(root: str | Path) -> dict[str, Any]:
-    """Single-pass filesystem traversal extracting tree, stats, and prioritized source evidence."""
+def scan_project(root: str | Path, force_refresh: bool = False) -> dict[str, Any]:
+    """Single-pass filesystem traversal extracting tree, stats, and prioritized source evidence with cache."""
     root_path = Path(root).resolve()
+    cache_key = str(root_path)
+    if not force_refresh and cache_key in _SCAN_CACHE:
+        cached_time, cached_result = _SCAN_CACHE[cache_key]
+        try:
+            mtime = root_path.stat().st_mtime
+            if mtime <= cached_time:
+                return cached_result
+        except OSError:
+            pass
+
     if not root_path.exists():
         return {
             "file_count": 0,
@@ -156,7 +168,7 @@ def scan_project(root: str | Path) -> dict[str, Any]:
     source_text = "".join(parts)
     stats = {"file_count": file_count, "total_lines": total_lines}
 
-    return {
+    result = {
         "file_count": file_count,
         "total_lines": total_lines,
         "file_tree": file_tree,
@@ -164,6 +176,11 @@ def scan_project(root: str | Path) -> dict[str, Any]:
         "files": rel_files,
         "stats": stats,
     }
+    try:
+        _SCAN_CACHE[cache_key] = (root_path.stat().st_mtime, result)
+    except OSError:
+        pass
+    return result
 
 
 def read_source_files(root: str | Path) -> str:

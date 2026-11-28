@@ -17,6 +17,13 @@ DEFAULT_THEME: dict[str, str] = {
     "border": "#d8e0ea",
     "code_bg": "#101827",
     "code_text": "#e2e8f0",
+    "font_family": "Times New Roman, Georgia, serif",
+    "heading_font": "Times New Roman, Georgia, serif",
+    "heading_color": "#243447",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "light",
 }
 
 ALTERNATE_THEME: dict[str, str] = {
@@ -30,21 +37,171 @@ ALTERNATE_THEME: dict[str, str] = {
     "border": "#99f6e4",
     "code_bg": "#0f172a",
     "code_text": "#e2e8f0",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
+    "heading_color": "#0f766e",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "light",
 }
+
+DARK_THEME: dict[str, str] = {
+    "primary": "#60a5fa",
+    "secondary": "#93c5fd",
+    "accent": "#38bdf8",
+    "text": "#f1f5f9",
+    "muted": "#94a3b8",
+    "surface": "#0f172a",
+    "surface_alt": "#1e293b",
+    "border": "#334155",
+    "code_bg": "#020617",
+    "code_text": "#e2e8f0",
+    "font_family": "Times New Roman, Georgia, serif",
+    "heading_font": "Times New Roman, Georgia, serif",
+    "heading_color": "#93c5fd",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "dark",
+}
+
+CORPORATE_THEME: dict[str, str] = {
+    "primary": "#1e3a8a",
+    "secondary": "#1e40af",
+    "accent": "#3b82f6",
+    "text": "#1e293b",
+    "muted": "#64748b",
+    "surface": "#ffffff",
+    "surface_alt": "#f8fafc",
+    "border": "#cbd5e1",
+    "code_bg": "#0f172a",
+    "code_text": "#f1f5f9",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
+    "heading_color": "#1e3a8a",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "corporate",
+}
+
+LIGHT_BLUE_THEME: dict[str, str] = {
+    "primary": "#0284c7",
+    "secondary": "#0369a1",
+    "accent": "#38bdf8",
+    "text": "#0f172a",
+    "muted": "#475569",
+    "surface": "#f0f9ff",
+    "surface_alt": "#e0f2fe",
+    "border": "#bae6fd",
+    "code_bg": "#0f172a",
+    "code_text": "#e2e8f0",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
+    "heading_color": "#0369a1",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "light_blue",
+}
+
+EMERALD_THEME: dict[str, str] = {
+    "primary": "#059669",
+    "secondary": "#047857",
+    "accent": "#10b981",
+    "text": "#064e3b",
+    "muted": "#374151",
+    "surface": "#f0fdf4",
+    "surface_alt": "#dcfce7",
+    "border": "#bbf7d0",
+    "code_bg": "#0f172a",
+    "code_text": "#e2e8f0",
+    "font_family": "Arial, Helvetica, sans-serif",
+    "heading_font": "Arial, Helvetica, sans-serif",
+    "heading_color": "#065f46",
+    "font_size": "0.98rem",
+    "heading_size": "normal",
+    "paragraph_spacing": "1rem",
+    "theme_mode": "emerald",
+}
+
+COLOR_KEYS = (
+    "primary",
+    "secondary",
+    "accent",
+    "text",
+    "muted",
+    "surface",
+    "surface_alt",
+    "border",
+    "code_bg",
+    "code_text",
+    "heading_color",
+)
 
 THEME_KEYS = tuple(DEFAULT_THEME.keys())
 THEME_PATTERN = re.compile(r"^<!-- DOC_THEME:\s*(\{.*\})\s*-->\s*$", re.MULTILINE)
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
+FONT_ALIASES: dict[str, str] = {
+    "arial": "Arial, Helvetica, sans-serif",
+    "helvetica": "Helvetica, Arial, sans-serif",
+    "times": "Times New Roman, Georgia, serif",
+    "times new roman": "Times New Roman, Georgia, serif",
+    "serif": "Georgia, Times New Roman, serif",
+    "sans-serif": "Arial, Helvetica, sans-serif",
+    "sans": "Arial, Helvetica, sans-serif",
+    "roboto": "Roboto, Arial, sans-serif",
+    "georgia": "Georgia, serif",
+    "courier": "Courier New, monospace",
+    "monospace": "SFMono-Regular, Consolas, monospace",
+    "mono": "SFMono-Regular, Consolas, monospace",
+}
 
-def normalize_theme(value: Any) -> dict[str, str]:
-    """Validate a theme and merge it over the safe default palette."""
+
+def sanitize_font(font_str: str) -> str:
+    cleaned = str(font_str or "").strip().strip("'\"")
+    if not cleaned:
+        return "Times New Roman, Georgia, serif"
+    alias = FONT_ALIASES.get(cleaned.lower())
+    if alias:
+        return alias
+    if re.fullmatch(r"^[a-zA-Z0-9\s,\-_]+$", cleaned):
+        return cleaned
+    return "Times New Roman, Georgia, serif"
+
+
+def normalize_theme(value: Any, current: Any = None) -> dict[str, str]:
+    """Validate a theme and merge it over the current or default palette."""
+    base = dict(DEFAULT_THEME)
+    if isinstance(current, dict):
+        base.update({k: v for k, v in current.items() if k in THEME_KEYS})
     candidate = value if isinstance(value, dict) else {}
-    normalized = dict(DEFAULT_THEME)
-    for key in THEME_KEYS:
+    normalized = dict(base)
+
+    for key in COLOR_KEYS:
         raw = candidate.get(key)
         if isinstance(raw, str) and HEX_RE.fullmatch(raw.strip()):
             normalized[key] = raw.strip().lower()
+
+    if "heading_color" not in candidate and "primary" in candidate:
+        if isinstance(candidate["primary"], str) and HEX_RE.fullmatch(candidate["primary"].strip()):
+            normalized["heading_color"] = candidate["primary"].strip().lower()
+
+    if "font_family" in candidate and isinstance(candidate["font_family"], str):
+        normalized["font_family"] = sanitize_font(candidate["font_family"])
+    if "heading_font" in candidate and isinstance(candidate["heading_font"], str):
+        normalized["heading_font"] = sanitize_font(candidate["heading_font"])
+    elif "font_family" in candidate:
+        normalized["heading_font"] = normalized["font_family"]
+
+    for key in ("font_size", "heading_size", "paragraph_spacing", "theme_mode"):
+        val = candidate.get(key)
+        if isinstance(val, str) and val.strip() and len(val.strip()) <= 40:
+            if re.fullmatch(r"^[a-zA-Z0-9\s._\-]+$", val.strip()):
+                normalized[key] = val.strip().lower()
+
     return normalized
 
 
@@ -78,8 +235,9 @@ def ensure_distinct_theme(theme: Any, current_theme: Any) -> dict[str, str]:
 
 
 def apply_theme(markdown: str, theme: Any) -> str:
-    """Replace the existing theme metadata with a validated palette."""
+    """Replace or update existing theme metadata with a validated palette."""
+    current_theme = extract_theme(markdown)
     cleaned = strip_theme_metadata(markdown).rstrip()
-    normalized = normalize_theme(theme)
+    normalized = normalize_theme(theme, current=current_theme)
     payload = json.dumps(normalized, ensure_ascii=False, separators=(",", ":"))
     return f"<!-- DOC_THEME: {payload} -->\n\n{cleaned}\n"

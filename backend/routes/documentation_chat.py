@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -38,6 +39,17 @@ from backend.services.gemini_service import ProviderError
 
 router = APIRouter(prefix="/api/projects", tags=["Documentation Assistant"])
 logger = logging.getLogger(__name__)
+
+CONFIRMATION_PHRASES = {
+    "yes", "yes please", "apply", "apply change", "apply changes", "apply it",
+    "confirm", "proceed", "sure", "go ahead", "yep", "yeah", "ok", "okay",
+    "do it", "yes do it", "accept", "please apply", "looks good", "sounds good",
+}
+
+REJECTION_PHRASES = {
+    "no", "no thanks", "cancel", "don't", "dont", "never mind", "nevermind",
+    "reject", "nope", "do not apply", "stop", "dismiss", "keep it as is",
+}
 
 
 def _project(project_id: int, db: Session) -> Project:
@@ -130,6 +142,100 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
     )
     db.add(user_row)
     db.commit()
+
+    # Check for confirmation or rejection of the latest unapplied proposal
+    clean_msg = re.sub(r"[^\w\s]", "", user_message.strip().lower())
+    latest_assistant = (
+        db.query(ChatMessage)
+        .filter_by(project_id=project.id, role="assistant")
+        .order_by(ChatMessage.created_at.desc())
+        .first()
+    )
+
+    if latest_assistant and latest_assistant.proposal_json:
+        try:
+            pending_proposal = json.loads(latest_assistant.proposal_json)
+        except (ValueError, TypeError, json.JSONDecodeError):
+            pending_proposal = None
+
+        if pending_proposal and pending_proposal.get("operation") != "NO_CHANGE" and pending_proposal.get("status") != "APPLIED":
+            is_confirm = clean_msg in CONFIRMATION_PHRASES or clean_msg.startswith(("yes ", "apply ", "confirm ", "sure "))
+            is_reject = clean_msg in REJECTION_PHRASES or clean_msg.startswith(("no ", "cancel ", "dont "))
+
+            if is_confirm:
+                try:
+                    updated, _ = apply_proposal(revision.content, pending_proposal)
+                    new_revision = create_revision(
+                        project,
+                        db,
+                        updated,
+                        pending_proposal.get("operation", "EDIT"),
+                        pending_proposal.get("summary", "Documentation updated by assistant upon confirmation."),
+                    )
+                    pending_proposal["status"] = "APPLIED"
+                    pending_proposal["applied_revision_id"] = new_revision.id
+                    pending_proposal["applied_revision_version"] = new_revision.version_number
+                    latest_assistant.proposal_json = json.dumps(pending_proposal, ensure_ascii=False)
+
+                    reply_content = (
+                        f"I have applied the changes to your documentation. "
+                        f"Revision V{new_revision.version_number} is now live and the preview has been updated."
+                    )
+                    assistant_row = ChatMessage(
+                        project_id=project.id,
+                        revision_id=new_revision.id,
+                        role="assistant",
+                        content=reply_content,
+                        proposal_json=json.dumps({
+                            "reply": reply_content,
+                            "operation": "NO_CHANGE",
+                            "summary": f"Applied {pending_proposal.get('operation')} changes.",
+                            "status": "APPLIED",
+                            "applied_revision_id": new_revision.id,
+                            "applied_revision_version": new_revision.version_number,
+                        }, ensure_ascii=False),
+                    )
+                    db.add(assistant_row)
+                    db.commit()
+                    db.refresh(assistant_row)
+                    session = ensure_session(project, db)
+                    return ChatResponse(
+                        message=ChatMessageResponse(**serialize_message(assistant_row)),
+                        current_revision_id=new_revision.id,
+                        current_documentation=new_revision.content,
+                        can_undo=can_undo(session),
+                        can_redo=can_redo(session),
+                    )
+                except ValueError as exc:
+                    logger.warning("Could not apply pending proposal: %s", exc)
+
+            elif is_reject:
+                pending_proposal["status"] = "REJECTED"
+                latest_assistant.proposal_json = json.dumps(pending_proposal, ensure_ascii=False)
+                reply_content = "Understood. The proposed changes were not applied. Your document remains unchanged."
+                assistant_row = ChatMessage(
+                    project_id=project.id,
+                    revision_id=revision.id,
+                    role="assistant",
+                    content=reply_content,
+                    proposal_json=json.dumps({
+                        "reply": reply_content,
+                        "operation": "NO_CHANGE",
+                        "summary": "Proposal rejected by user.",
+                        "status": "REJECTED",
+                    }, ensure_ascii=False),
+                )
+                db.add(assistant_row)
+                db.commit()
+                db.refresh(assistant_row)
+                session = ensure_session(project, db)
+                return ChatResponse(
+                    message=ChatMessageResponse(**serialize_message(assistant_row)),
+                    current_revision_id=revision.id,
+                    current_documentation=revision.content,
+                    can_undo=can_undo(session),
+                    can_redo=can_redo(session),
+                )
 
     conversation = _conversation(db, project.id)
     try:

@@ -14,8 +14,8 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-3.8-flash"
-    GEMINI_FALLBACK_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_FALLBACK_MODEL: str = "gemini-flash-lite-latest"
     GEMINI_API_TIMEOUT: float = 120.0
     GEMINI_MAX_OUTPUT_TOKENS: int = 8192
     GEMINI_MAX_RETRIES: int = 2

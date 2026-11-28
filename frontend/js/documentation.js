@@ -71,6 +71,34 @@ async function loadWorkspace() {
     updateRevisionButtons(workspace);
 }
 
+let docEditingTimeout = null;
+
+function showDocEditingAnimation(title = "Live Document Editing", subtitle = "Applying requested changes and updating live preview...") {
+    const overlay = document.getElementById("docEditingOverlay");
+    if (!overlay) return;
+    const titleEl = document.getElementById("docEditingTitle");
+    const subEl = document.getElementById("docEditingSubtitle");
+    if (titleEl) titleEl.textContent = title;
+    if (subEl) subEl.textContent = subtitle;
+    overlay.classList.add("active");
+    if (docEditingTimeout) clearTimeout(docEditingTimeout);
+    // Guarantee overlay is never stuck blurred even if an unexpected error occurs
+    docEditingTimeout = setTimeout(() => {
+        hideDocEditingAnimation();
+    }, 12000);
+}
+
+function hideDocEditingAnimation() {
+    if (docEditingTimeout) {
+        clearTimeout(docEditingTimeout);
+        docEditingTimeout = null;
+    }
+    const overlay = document.getElementById("docEditingOverlay");
+    if (overlay) {
+        overlay.classList.remove("active");
+    }
+}
+
 function applyDocumentTheme(markdown) {
     const defaults = {
         primary: "#4f46e5",
@@ -82,20 +110,25 @@ function applyDocumentTheme(markdown) {
         surface_alt: "#eef2ff",
         border: "#d8e0ea",
         code_bg: "#101827",
-        code_text: "#e2e8f0"
+        code_text: "#e2e8f0",
+        font_family: "Times New Roman, Georgia, serif",
+        heading_font: "Times New Roman, Georgia, serif",
+        heading_color: "#243447",
+        font_size: "0.98rem",
+        heading_size: "normal",
+        paragraph_spacing: "1rem",
+        theme_mode: "light"
     };
     const match = String(markdown || "").match(/^\s*<!--\s*DOC_THEME:\s*(\{.*\})\s*-->\s*$/m);
-    let theme = defaults;
+    let theme = { ...defaults };
     if (match) {
         try {
             const candidate = JSON.parse(match[1]);
-            const safe = { ...defaults };
-            for (const key of Object.keys(defaults)) {
-                if (typeof candidate[key] === "string" && /^#[0-9a-fA-F]{6}$/.test(candidate[key])) {
-                    safe[key] = candidate[key];
+            for (const [key, value] of Object.entries(candidate)) {
+                if (typeof value === "string" && value.trim()) {
+                    theme[key] = value.trim();
                 }
             }
-            theme = safe;
         } catch (_) {}
     }
     const el = document.getElementById("docContent");
@@ -231,6 +264,12 @@ async function sendChat() {
 
     if (thinking) thinking.hidden = false;
 
+    const cleanLower = message.trim().toLowerCase().replace(/[^\w\s]/g, "");
+    const isConfirmation = ["yes", "yes please", "apply", "apply change", "apply changes", "apply it", "confirm", "proceed", "sure", "go ahead", "yep", "yeah", "ok", "okay", "do it", "yes do it"].includes(cleanLower) || cleanLower.startsWith("yes ") || cleanLower.startsWith("apply ");
+    if (isConfirmation) {
+        showDocEditingAnimation("Applying Document Changes", "Updating content, styles, and revision history...");
+    }
+
     try {
         await apiRequest("/api/projects/" + currentProjectId + "/chat", {
             method: "POST",
@@ -243,6 +282,7 @@ async function sendChat() {
         appendChatError("I couldn't complete that response: " + err.message);
         showToast(err.message, "error");
     } finally {
+        hideDocEditingAnimation();
         isChatSubmitting = false;
         button.disabled = false;
         input.disabled = false;
@@ -296,6 +336,7 @@ function previewProposal(messageId) {
 
 async function applyProposal(messageId) {
     if (!confirm("Apply this documentation change? A new revision will be created, and the previous revision will remain available for Undo.")) return;
+    showDocEditingAnimation("Applying Document Changes", "Creating revision and updating live preview...");
     try {
         await apiRequest("/api/projects/" + currentProjectId + "/chat/apply", {
             method: "POST",
@@ -306,6 +347,8 @@ async function applyProposal(messageId) {
         await loadWorkspace();
     } catch (err) {
         showToast(err.message, "error");
+    } finally {
+        hideDocEditingAnimation();
     }
 }
 
