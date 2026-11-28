@@ -11,6 +11,92 @@ let infoModal = null;
 let docEditingTimeout = null;
 let isChatSubmitting = false;
 
+const COLOR_NAMES_MAP = {
+    "blue": "#2563eb",
+    "dark blue": "#1e3a8a",
+    "navy": "#1e3a8a",
+    "navy blue": "#1e3a8a",
+    "light blue": "#0284c7",
+    "sky blue": "#0284c7",
+    "cyan": "#0891b2",
+    "teal": "#0f766e",
+    "green": "#16a34a",
+    "dark green": "#15803d",
+    "emerald": "#059669",
+    "purple": "#7c3aed",
+    "violet": "#7c3aed",
+    "red": "#dc2626",
+    "dark red": "#991b1b",
+    "crimson": "#991b1b",
+    "orange": "#ea580c",
+    "amber": "#d97706",
+    "gray": "#4b5563",
+    "grey": "#4b5563",
+    "dark gray": "#1f2937",
+    "dark grey": "#1f2937",
+    "black": "#0f172a",
+    "white": "#ffffff"
+};
+
+const THEME_PRESET_MAP = {
+    "light_blue": {
+        primary: "#0284c7",
+        secondary: "#0369a1",
+        accent: "#38bdf8",
+        text: "#0f172a",
+        muted: "#475569",
+        surface: "#f0f9ff",
+        surface_alt: "#e0f2fe",
+        border: "#bae6fd",
+        code_bg: "#0f172a",
+        code_text: "#e2e8f0",
+        heading_color: "#0369a1",
+        theme_mode: "light_blue"
+    },
+    "dark": {
+        primary: "#60a5fa",
+        secondary: "#93c5fd",
+        accent: "#38bdf8",
+        text: "#f1f5f9",
+        muted: "#94a3b8",
+        surface: "#0f172a",
+        surface_alt: "#1e293b",
+        border: "#334155",
+        code_bg: "#020617",
+        code_text: "#e2e8f0",
+        heading_color: "#93c5fd",
+        theme_mode: "dark"
+    },
+    "corporate": {
+        primary: "#1e3a8a",
+        secondary: "#1e40af",
+        accent: "#3b82f6",
+        text: "#1e293b",
+        muted: "#64748b",
+        surface: "#ffffff",
+        surface_alt: "#f8fafc",
+        border: "#cbd5e1",
+        code_bg: "#0f172a",
+        code_text: "#f1f5f9",
+        heading_color: "#1e3a8a",
+        theme_mode: "corporate"
+    },
+    "emerald": {
+        primary: "#059669",
+        secondary: "#047857",
+        accent: "#10b981",
+        text: "#064e3b",
+        muted: "#374151",
+        surface: "#f0fdf4",
+        surface_alt: "#dcfce7",
+        border: "#bbf7d0",
+        code_bg: "#0f172a",
+        code_text: "#e2e8f0",
+        heading_color: "#065f46",
+        theme_mode: "emerald"
+    }
+};
+
 document.addEventListener("DOMContentLoaded", () => {
     checkGeminiStatus();
     currentProjectId = getQueryParam("id");
@@ -85,7 +171,7 @@ function showDocEditingAnimation(label = "Updating documentation...") {
     if (overlay) overlay.classList.add("active");
 
     if (docEditingTimeout) clearTimeout(docEditingTimeout);
-    // Guarantee overlay is never stuck blurred even if an unexpected error occurs
+    // Guarantee overlay is never stuck blurred even if an unexpected network error occurs
     docEditingTimeout = setTimeout(() => {
         hideDocEditingAnimation();
     }, 12000);
@@ -102,7 +188,42 @@ function hideDocEditingAnimation() {
     if (overlay) overlay.classList.remove("active");
 }
 
-function applyDocumentTheme(markdown) {
+function resolveFontFamily(fontStr) {
+    if (!fontStr || typeof fontStr !== "string") return "Arial, Helvetica, sans-serif";
+    const clean = fontStr.trim().toLowerCase().replace(/['"]/g, "");
+    if (clean === "century" || clean === "century gothic") {
+        return "'Century Gothic', Century, 'Century Schoolbook', sans-serif";
+    }
+    if (clean === "arial" || clean === "helvetica" || clean === "sans-serif" || clean === "sans") {
+        return "Arial, Helvetica, sans-serif";
+    }
+    if (clean === "inter") {
+        return "'Inter', Arial, Helvetica, sans-serif";
+    }
+    if (clean === "times" || clean === "times new roman" || clean === "serif") {
+        return "'Times New Roman', Georgia, serif";
+    }
+    if (clean === "georgia") {
+        return "Georgia, serif";
+    }
+    if (clean === "courier" || clean === "monospace" || clean === "mono") {
+        return "'Courier New', SFMono-Regular, Consolas, monospace";
+    }
+    return fontStr;
+}
+
+function resolveColor(val) {
+    if (!val || typeof val !== "string") return null;
+    const clean = val.trim().toLowerCase();
+    if (/^#[0-9a-fA-F]{6}$/.test(clean)) return clean;
+    if (/^#[0-9a-fA-F]{3}$/.test(clean)) {
+        return `#${clean[1]}${clean[1]}${clean[2]}${clean[2]}${clean[3]}${clean[3]}`;
+    }
+    if (COLOR_NAMES_MAP[clean]) return COLOR_NAMES_MAP[clean];
+    return null;
+}
+
+function extractThemeFromMarkdown(markdown) {
     const defaults = {
         primary: "#4f46e5",
         secondary: "#3730a3",
@@ -123,33 +244,36 @@ function applyDocumentTheme(markdown) {
         theme_mode: "light"
     };
 
-    const match = String(markdown || "").match(/^\s*<!--\s*DOC_THEME:\s*(\{.*\})\s*-->\s*$/m);
     let theme = { ...defaults };
+    const match = String(markdown || "").match(/<!--\s*DOC_THEME:\s*(\{[\s\S]*?\})\s*-->/);
     if (match) {
         try {
             const candidate = JSON.parse(match[1]);
+            const mode = String(candidate.theme_mode || candidate.theme || "").toLowerCase().trim();
+            if (THEME_PRESET_MAP[mode]) {
+                Object.assign(theme, THEME_PRESET_MAP[mode]);
+            }
             for (const [key, value] of Object.entries(candidate)) {
                 if (typeof value === "string" && value.trim()) {
                     let val = value.trim();
                     if (key === "font_family" || key === "heading_font") {
-                        const low = val.toLowerCase();
-                        if (low === "century" || low === "century gothic") {
-                            val = "Century Gothic, Century, sans-serif";
-                        } else if (low === "arial" || low === "helvetica") {
-                            val = "Arial, Helvetica, sans-serif";
-                        }
+                        val = resolveFontFamily(val);
+                        theme[key] = val;
+                    } else if (key.includes("color") || ["primary", "secondary", "accent", "text", "muted", "surface", "surface_alt", "border", "code_bg", "code_text"].includes(key)) {
+                        const parsedColor = resolveColor(val);
+                        if (parsedColor) theme[key] = parsedColor;
+                    } else {
+                        theme[key] = val;
                     }
-                    theme[key] = val;
                 }
+            }
+            if (!candidate.heading_color && candidate.primary) {
+                const pColor = resolveColor(candidate.primary);
+                if (pColor) theme.heading_color = pColor;
             }
         } catch (_) {}
     }
-
-    const el = document.getElementById("docContent");
-    if (!el) return;
-    for (const [key, value] of Object.entries(theme)) {
-        el.style.setProperty("--doc-" + key.replaceAll("_", "-"), value);
-    }
+    return theme;
 }
 
 function renderDocumentation(markdown) {
@@ -161,8 +285,68 @@ function renderDocumentation(markdown) {
     document.getElementById("statFiles").textContent = getFileCountFromMeta();
     document.getElementById("statReadTime").textContent = Math.max(1, Math.ceil(words / 200));
 
-    applyDocumentTheme(markdown);
-    document.getElementById("docContent").innerHTML = markdownToHtml(markdown);
+    const el = document.getElementById("docContent");
+    if (!el) return;
+
+    // Render HTML content
+    el.innerHTML = markdownToHtml(markdown);
+
+    // Extract theme & apply full styling (CSS vars + direct inline properties)
+    const theme = extractThemeFromMarkdown(markdown);
+    for (const [key, value] of Object.entries(theme)) {
+        el.style.setProperty("--doc-" + key.replaceAll("_", "-"), value);
+    }
+
+    // Direct inline styles guarantee 1:1 preview-to-export visual consistency
+    el.style.fontFamily = theme.font_family;
+    el.style.backgroundColor = theme.surface;
+    el.style.color = theme.text;
+    el.style.borderColor = theme.border;
+
+    el.querySelectorAll("h1").forEach(h => {
+        h.style.color = theme.heading_color || theme.primary;
+        h.style.fontFamily = theme.heading_font || theme.font_family;
+        h.style.borderBottomColor = theme.heading_color || theme.primary;
+    });
+
+    el.querySelectorAll("h2").forEach(h => {
+        h.style.color = theme.heading_color || theme.secondary;
+        h.style.fontFamily = theme.heading_font || theme.font_family;
+        h.style.borderBottomColor = theme.border;
+    });
+
+    el.querySelectorAll("h3, h4, h5, h6").forEach(h => {
+        h.style.color = theme.heading_color || theme.text;
+        h.style.fontFamily = theme.heading_font || theme.font_family;
+    });
+
+    el.querySelectorAll("p, li, td, th").forEach(node => {
+        node.style.fontFamily = theme.font_family;
+        node.style.color = theme.text;
+    });
+
+    el.querySelectorAll("blockquote").forEach(b => {
+        b.style.borderLeftColor = theme.accent;
+        b.style.backgroundColor = theme.surface_alt || theme.surface;
+        b.style.color = theme.muted;
+        b.style.fontFamily = theme.font_family;
+    });
+
+    el.querySelectorAll("table th").forEach(th => {
+        th.style.backgroundColor = theme.surface_alt;
+        th.style.borderColor = theme.border;
+        th.style.color = theme.text;
+    });
+
+    el.querySelectorAll("table td").forEach(td => {
+        td.style.borderColor = theme.border;
+        td.style.color = theme.text;
+    });
+
+    el.querySelectorAll("pre").forEach(pre => {
+        pre.style.backgroundColor = theme.code_bg;
+        pre.style.color = theme.code_text;
+    });
 
     const headings = buildDocSidebar(markdown);
     const tocNav = document.getElementById("tocNav");
@@ -239,8 +423,12 @@ async function selectRevision(revisionId) {
     if (!workspaceState) return;
     let rev = (workspaceState.revisions || []).find(r => r.id === revisionId);
 
-    // If content not yet loaded on this item, fetch the revision detail
+    // If content not yet loaded in cache, show subtle loading state and fetch it
     if (!rev || !rev.content) {
+        const el = document.getElementById("docContent");
+        if (el) {
+            el.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary mb-2" role="status"></div><div class="text-muted small">Loading revision snapshot...</div></div>';
+        }
         try {
             rev = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
             const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
@@ -256,6 +444,7 @@ async function selectRevision(revisionId) {
     if (!rev || !rev.content) return;
 
     viewingRevisionId = rev.id;
+    currentMarkdown = rev.content;
     renderDocumentation(rev.content);
 
     const currentLabel = document.getElementById("currentRevisionLabel");
@@ -305,6 +494,19 @@ function renderChatMessage(message) {
         "</div>";
 }
 
+function getPendingProposal() {
+    if (!workspaceState?.messages) return null;
+    for (let i = workspaceState.messages.length - 1; i >= 0; i--) {
+        const m = workspaceState.messages[i];
+        if (m.role === "assistant" && m.proposal && m.proposal.operation !== "NO_CHANGE") {
+            if (m.proposal.status !== "APPLIED" && m.proposal.status !== "REJECTED") {
+                return m.proposal;
+            }
+        }
+    }
+    return null;
+}
+
 async function sendChat() {
     if (isChatSubmitting) return;
     const input = document.getElementById("chatInput");
@@ -334,11 +536,15 @@ async function sendChat() {
     if (thinking) thinking.hidden = false;
 
     // Trigger editing animation ONLY on confirmation of a pending proposal
-    const hasPendingProposal = (workspaceState?.messages || []).some(m => m.proposal && m.proposal.status === "PENDING" && m.proposal.operation !== "NO_CHANGE");
+    const pending = getPendingProposal();
     const cleanLower = message.trim().toLowerCase().replace(/[^\w\s]/g, "");
-    const isConfirmation = ["yes", "yes please", "apply", "apply change", "apply changes", "apply it", "confirm", "proceed", "sure", "go ahead", "yep", "yeah", "ok", "okay", "do it", "yes do it"].includes(cleanLower) || cleanLower.startsWith("yes ") || cleanLower.startsWith("apply ");
+    const isConfirmation = Boolean(pending) && ([
+        "yes", "yes please", "apply", "apply change", "apply changes", "apply it",
+        "confirm", "proceed", "sure", "go ahead", "yep", "yeah", "ok", "okay",
+        "do it", "yes do it", "accept", "please apply", "looks good", "sounds good"
+    ].includes(cleanLower) || cleanLower.startsWith("yes ") || cleanLower.startsWith("apply "));
 
-    if (hasPendingProposal && isConfirmation) {
+    if (isConfirmation) {
         showDocEditingAnimation("Updating documentation...");
     }
 

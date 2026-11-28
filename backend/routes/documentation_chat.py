@@ -102,7 +102,7 @@ def get_workspace(project_id: int, db: Session = Depends(get_db)):
     revisions = (
         db.query(DocumentationRevision)
         .filter_by(project_id=project_id)
-        .order_by(DocumentationRevision.created_at.desc())
+        .order_by(DocumentationRevision.version_number.desc(), DocumentationRevision.id.desc())
         .limit(50)
         .all()
     )
@@ -266,6 +266,8 @@ async def chat(project_id: int, payload: ChatRequest, db: Session = Depends(get_
         }
 
     proposal["base_revision_id"] = revision.id
+    if proposal.get("operation") != "NO_CHANGE":
+        proposal.setdefault("status", "PENDING")
     assistant_row = ChatMessage(
         project_id=project.id,
         revision_id=revision.id,

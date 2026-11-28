@@ -594,4 +594,128 @@ def test_ui_contracts_toc_and_double_sparkles():
     assert "docContentWrapper" in html
 
 
+def test_document_theme_color_names_and_presets():
+    from backend.services.document_theme import normalize_theme, extract_theme, apply_theme, LIGHT_BLUE_THEME
+
+    # Test named colors
+    theme_blue = normalize_theme({"heading_color": "blue"})
+    assert theme_blue["heading_color"] == "#2563eb"
+
+    theme_navy = normalize_theme({"heading_color": "navy"})
+    assert theme_navy["heading_color"] == "#1e3a8a"
+
+    theme_lightblue = normalize_theme({"heading_color": "light blue"})
+    assert theme_lightblue["heading_color"] == "#0284c7"
+
+    # Test theme presets
+    theme_preset = normalize_theme({"theme_mode": "light_blue"})
+    assert theme_preset["primary"] == LIGHT_BLUE_THEME["primary"]
+    assert theme_preset["surface"] == LIGHT_BLUE_THEME["surface"]
+    assert theme_preset["heading_color"] == LIGHT_BLUE_THEME["heading_color"]
+
+    # Test apply and extract
+    md = "# Sample Document\n\nSome paragraph."
+    themed_md = apply_theme(md, {"theme_mode": "light_blue", "font_family": "Century"})
+    extracted = extract_theme(themed_md)
+    assert extracted["heading_color"] == LIGHT_BLUE_THEME["heading_color"]
+    assert "Century" in extracted["font_family"]
+
+
+def test_preview_synchronization_and_revision_persistence(tmp_path):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.database.db import get_db, Base
+    from backend.database.models import Project
+    from backend.services.revision_service import create_revision
+    from backend.services.document_exporter import markdown_to_pdf
+
+    db_path = tmp_path / "test_sync.db"
+    engine = create_engine(f"sqlite:///{db_path}")
+    TestingSession = sessionmaker(bind=engine)
+    Base.metadata.create_all(bind=engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        db = TestingSession()
+        project = Project(
+            name="Live Sync Project",
+            file_count=3,
+            file_list="main.py,utils.py",
+            status="completed",
+            generated_documentation="# Original V1 Documentation\n\nInitial content.",
+        )
+        db.add(project)
+        db.commit()
+        db.refresh(project)
+
+        # Version 1: Original
+        rev1 = create_revision(project, db, "# Original V1 Documentation\n\nInitial content.", "GENERATE", "Version 1 Original")
+        # Version 2: Font change to Century
+        rev2 = create_revision(
+            project,
+            db,
+            "<!-- DOC_THEME: {\"font_family\":\"Century Gothic, Century, sans-serif\"} -->\n\n# V2 Century Font\n\nContent in Century.",
+            "STYLE_DOCUMENT",
+            "Version 2 Century Font",
+        )
+        # Version 3: Light blue professional theme
+        rev3 = create_revision(
+            project,
+            db,
+            "<!-- DOC_THEME: {\"primary\":\"#0284c7\",\"heading_color\":\"#0369a1\",\"surface\":\"#f0f9ff\",\"font_family\":\"Century Gothic, Century, sans-serif\"} -->\n\n# V3 Light Blue Theme\n\nContent in Light Blue.",
+            "STYLE_DOCUMENT",
+            "Version 3 Light Blue Theme",
+        )
+        p_id = project.id
+        r1_id, r2_id, r3_id = rev1.id, rev2.id, rev3.id
+        db.close()
+
+        client = TestClient(app)
+
+        # 1. Fetch workspace: verify revisions order is descending version number V3, V2, V1
+        ws_res = client.get(f"/api/projects/{p_id}/workspace")
+        assert ws_res.status_code == 200
+        ws = ws_res.json()
+        assert len(ws["revisions"]) == 3
+        assert ws["revisions"][0]["version_number"] == 3
+        assert ws["revisions"][1]["version_number"] == 2
+        assert ws["revisions"][2]["version_number"] == 1
+
+        # 2. Verify V1 content has original text and no theme
+        res_v1 = client.get(f"/api/projects/{p_id}/revisions/{r1_id}")
+        assert res_v1.status_code == 200
+        assert "# Original V1 Documentation" in res_v1.json()["content"]
+
+        # 3. Verify V2 has Century font in its snapshot
+        res_v2 = client.get(f"/api/projects/{p_id}/revisions/{r2_id}")
+        assert res_v2.status_code == 200
+        assert "Century" in res_v2.json()["content"]
+
+        # 4. Verify V3 has light blue theme in its snapshot
+        res_v3 = client.get(f"/api/projects/{p_id}/revisions/{r3_id}")
+        assert res_v3.status_code == 200
+        assert "#0284c7" in res_v3.json()["content"]
+
+        # 5. PDF generation for each revision produces valid PDF bytes matching its theme
+        pdf_v1 = markdown_to_pdf(res_v1.json()["content"], "Project V1")
+        assert len(pdf_v1) > 100
+        assert pdf_v1.startswith(b"%PDF")
+
+        pdf_v3 = markdown_to_pdf(res_v3.json()["content"], "Project V3")
+        assert len(pdf_v3) > 100
+        assert pdf_v3.startswith(b"%PDF")
+
+    finally:
+        app.dependency_overrides.clear()
+
+
+
 

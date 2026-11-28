@@ -141,8 +141,62 @@ COLOR_KEYS = (
 )
 
 THEME_KEYS = tuple(DEFAULT_THEME.keys())
-THEME_PATTERN = re.compile(r"^<!-- DOC_THEME:\s*(\{.*\})\s*-->\s*$", re.MULTILINE)
+THEME_PATTERN = re.compile(r"<!--\s*DOC_THEME:\s*(\{[\s\S]*?\})\s*-->")
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+THEME_PRESETS: dict[str, dict[str, str]] = {
+    "default": DEFAULT_THEME,
+    "light": DEFAULT_THEME,
+    "alternate": ALTERNATE_THEME,
+    "dark": DARK_THEME,
+    "corporate": CORPORATE_THEME,
+    "light_blue": LIGHT_BLUE_THEME,
+    "lightblue": LIGHT_BLUE_THEME,
+    "light blue": LIGHT_BLUE_THEME,
+    "blue": LIGHT_BLUE_THEME,
+    "emerald": EMERALD_THEME,
+    "green": EMERALD_THEME,
+}
+
+COLOR_NAMES: dict[str, str] = {
+    "blue": "#2563eb",
+    "dark blue": "#1e3a8a",
+    "navy": "#1e3a8a",
+    "navy blue": "#1e3a8a",
+    "light blue": "#0284c7",
+    "sky blue": "#0284c7",
+    "cyan": "#0891b2",
+    "teal": "#0f766e",
+    "green": "#16a34a",
+    "dark green": "#15803d",
+    "emerald": "#059669",
+    "purple": "#7c3aed",
+    "violet": "#7c3aed",
+    "red": "#dc2626",
+    "dark red": "#991b1b",
+    "crimson": "#991b1b",
+    "orange": "#ea580c",
+    "amber": "#d97706",
+    "gray": "#4b5563",
+    "grey": "#4b5563",
+    "dark gray": "#1f2937",
+    "dark grey": "#1f2937",
+    "black": "#0f172a",
+    "white": "#ffffff",
+}
+
+
+def sanitize_color(val: Any) -> str | None:
+    if not isinstance(val, str):
+        return None
+    val_clean = val.strip().lower()
+    if HEX_RE.fullmatch(val_clean):
+        return val_clean
+    if re.fullmatch(r"^#[0-9a-fA-F]{3}$", val_clean):
+        return f"#{val_clean[1]*2}{val_clean[2]*2}{val_clean[3]*2}"
+    if val_clean in COLOR_NAMES:
+        return COLOR_NAMES[val_clean]
+    return None
 
 FONT_ALIASES: dict[str, str] = {
     "arial": "Arial, Helvetica, sans-serif",
@@ -177,20 +231,28 @@ def sanitize_font(font_str: str) -> str:
 
 def normalize_theme(value: Any, current: Any = None) -> dict[str, str]:
     """Validate a theme and merge it over the current or default palette."""
-    base = dict(DEFAULT_THEME)
+    candidate = value if isinstance(value, dict) else {}
+    preset_key = str(candidate.get("theme_mode") or candidate.get("theme") or candidate.get("preset") or "").lower().strip()
+    preset = THEME_PRESETS.get(preset_key)
+
+    base = dict(preset or DEFAULT_THEME)
     if isinstance(current, dict):
         base.update({k: v for k, v in current.items() if k in THEME_KEYS})
-    candidate = value if isinstance(value, dict) else {}
+    if preset:
+        base.update(preset)
+
     normalized = dict(base)
 
     for key in COLOR_KEYS:
         raw = candidate.get(key)
-        if isinstance(raw, str) and HEX_RE.fullmatch(raw.strip()):
-            normalized[key] = raw.strip().lower()
+        color = sanitize_color(raw)
+        if color:
+            normalized[key] = color
 
     if "heading_color" not in candidate and "primary" in candidate:
-        if isinstance(candidate["primary"], str) and HEX_RE.fullmatch(candidate["primary"].strip()):
-            normalized["heading_color"] = candidate["primary"].strip().lower()
+        color = sanitize_color(candidate["primary"])
+        if color:
+            normalized["heading_color"] = color
 
     if "font_family" in candidate and isinstance(candidate["font_family"], str):
         normalized["font_family"] = sanitize_font(candidate["font_family"])
@@ -224,7 +286,7 @@ def extract_theme(markdown: str) -> dict[str, str]:
 
 def strip_theme_metadata(markdown: str) -> str:
     """Remove the hidden theme comment before human-facing Markdown rendering."""
-    return THEME_PATTERN.sub("", markdown, count=1).lstrip("\n")
+    return THEME_PATTERN.sub("", markdown, count=1).lstrip("\r\n \t")
 
 
 def ensure_distinct_theme(theme: Any, current_theme: Any) -> dict[str, str]:

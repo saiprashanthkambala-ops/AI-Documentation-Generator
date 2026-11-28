@@ -4,7 +4,11 @@
 
 function markdownToHtml(md) {
     if (!md) return "";
-    let html = md.replace(/^\s*<!--\s*DOC_THEME:\s*\{.*\}\s*-->\s*/m, "");
+    let html = String(md)
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .replace(/<!--\s*DOC_THEME:\s*\{[\s\S]*?\}\s*-->/g, "")
+        .trim();
 
     html = html.replace(/```(\w*)\n([\s\S]*?)```/g, (_, lang, code) =>
         `<pre><code class="language-${lang || 'text'}">${escapeHtml(code.trim())}</code></pre>`

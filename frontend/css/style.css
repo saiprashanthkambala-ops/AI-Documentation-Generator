@@ -607,7 +607,7 @@ body[data-theme="dark"] .btn-close {
 }
 
 .doc-content-wrapper.editing #docContent {
-    filter: blur(6px);
+    filter: blur(8px);
     transition: filter 0.3s ease;
     pointer-events: none;
 }
@@ -2357,7 +2357,7 @@ body[data-theme="light"] .chat-input-shell:focus-within {
 }
 body[data-theme="light"] .doc-preview {
     /* Documentation remains independent from application glass styling. */
-    background: var(--doc-shell-bg) !important;
+    background: var(--doc-surface, var(--doc-shell-bg)) !important;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
 }
