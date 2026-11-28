@@ -191,102 +191,264 @@ async function loadWorkspace() {
     updateRevisionButtons(workspace);
 }
 
-function showDocEditingAnimation(label = "Updating documentation...") {
-    const overlay = document.getElementById("docEditingOverlay");
-    const wrapper = document.getElementById("docContentWrapper");
-    const labelEl = document.getElementById("docEditingLabel");
+/**
+ * Centralized Document Preview Transition Controller
+ * Lifecycle: IDLE -> TRANSITION_START -> LOADING_OR_EDITING -> CONTENT_READY -> TRANSITION_COMPLETE -> IDLE
+ */
+const DocTransitionController = {
+    state: "IDLE",
+    currentRequestId: 0,
+    activeTimeout: null,
 
-    if (labelEl) labelEl.textContent = label;
-    if (wrapper) wrapper.classList.add("editing");
-    if (overlay) overlay.classList.add("active");
+    DURATIONS: {
+        AI_EDIT: 2400,          // ~2.4s (within 2–3 seconds required for normal editing)
+        REVISION_SWITCH: 600,   // ~600ms (within 400–700ms required for revision switching)
+        THEME_CHANGE: 2200,     // ~2.2s (AI recommended formatting/theme changes)
+        RESTORE: 1800,          // ~1.8s
+        MAX_SAFE_TIMEOUT: 15000 // Guarantee transition never gets permanently stuck
+    },
 
-    // GSAP hardware-accelerated animations if loaded
-    if (window.gsap) {
-        try {
-            const largeSpark = document.querySelector(".doc-sparkle-large");
-            const orbitTrack = document.querySelector(".doc-sparkle-orbit-track");
-            const smallSpark = document.querySelector(".doc-sparkle-small");
-            const scene = document.querySelector(".doc-editing-sparkle-scene");
+    /**
+     * Start the blur transition immediately
+     * @param {string} mode - "ai-edit" | "revision-switch"
+     * @param {string} label - Display message
+     */
+    startTransition(mode = "ai-edit", label = "Updating documentation...") {
+        this.currentRequestId++;
+        const reqId = this.currentRequestId;
+        this.state = "TRANSITION_START";
 
+        if (this.activeTimeout) {
+            clearTimeout(this.activeTimeout);
+            this.activeTimeout = null;
+        }
+
+        const overlay = document.getElementById("docEditingOverlay");
+        const wrapper = document.getElementById("docContentWrapper");
+        const docContent = document.getElementById("docContent");
+        const labelEl = document.getElementById("docEditingLabel");
+        const revIndicatorText = document.getElementById("docRevisionIndicatorText");
+
+        // 1. Set text labels
+        if (labelEl) labelEl.textContent = label;
+        if (revIndicatorText) revIndicatorText.textContent = label;
+
+        // 2. Configure visual mode (AI Edit vs. Revision Switch)
+        if (overlay) {
+            overlay.classList.remove("mode-ai-edit", "mode-revision-switch");
+            if (mode === "revision-switch") {
+                overlay.classList.add("mode-revision-switch");
+            } else {
+                overlay.classList.add("mode-ai-edit");
+            }
+        }
+
+        // 3. Immediately blur document preview and show frosted overlay
+        if (wrapper) {
+            wrapper.classList.add("editing", "transitioning");
+        }
+        if (docContent) {
+            docContent.classList.add("preview-blur");
+        }
+        if (overlay) {
+            overlay.classList.add("active");
+        }
+
+        // 4. GSAP entrance animations if loaded
+        if (window.gsap) {
+            try {
+                if (overlay) {
+                    gsap.to(overlay, { opacity: 1, duration: 0.28, ease: "power2.out" });
+                }
+                const scene = document.querySelector(".doc-editing-sparkle-scene");
+                if (scene) {
+                    gsap.fromTo(scene, 
+                        { scale: 0.88, opacity: 0 }, 
+                        { scale: 1, opacity: 1, duration: 0.35, ease: "back.out(1.6)" }
+                    );
+                }
+
+                if (mode === "ai-edit") {
+                    startGsapSparkles();
+                }
+            } catch (e) {
+                console.warn("GSAP transition start fallback:", e);
+            }
+        }
+
+        // 5. Safety timeout: guarantees overlay can never be permanently stuck blurred
+        this.activeTimeout = setTimeout(() => {
+            if (this.currentRequestId === reqId && this.state !== "IDLE") {
+                console.warn("DocTransition safety timeout fired.");
+                this.endTransition(reqId);
+            }
+        }, this.DURATIONS.MAX_SAFE_TIMEOUT);
+
+        this.state = "LOADING_OR_EDITING";
+        return reqId;
+    },
+
+    /**
+     * Completes the transition after ensuring minimum visual duration
+     * and renders the document while still blurred before smoothly lifting the blur.
+     */
+    async completeTransition(reqId, startTime, minDurationMs, renderFn) {
+        if (reqId !== this.currentRequestId) return false;
+
+        this.state = "CONTENT_READY";
+
+        // Calculate remaining minimum display time
+        const elapsed = performance.now() - startTime;
+        const remaining = Math.max(0, minDurationMs - elapsed);
+        if (remaining > 0) {
+            await new Promise(resolve => setTimeout(resolve, remaining));
+        }
+
+        if (reqId !== this.currentRequestId) return false;
+
+        // Render the new document into #docContent while still blurred
+        if (typeof renderFn === "function") {
+            try {
+                renderFn();
+            } catch (err) {
+                console.error("Error executing renderFn in transition:", err);
+            }
+        }
+
+        // Lift blur smoothly and reveal the new document
+        await this.endTransition(reqId);
+        return true;
+    },
+
+    /**
+     * Smoothly lifts the blur and hides the overlay
+     */
+    async endTransition(reqId) {
+        if (reqId && reqId !== this.currentRequestId) return;
+
+        this.state = "TRANSITION_COMPLETE";
+
+        if (this.activeTimeout) {
+            clearTimeout(this.activeTimeout);
+            this.activeTimeout = null;
+        }
+
+        const overlay = document.getElementById("docEditingOverlay");
+        const wrapper = document.getElementById("docContentWrapper");
+        const docContent = document.getElementById("docContent");
+
+        const cleanup = () => {
+            if (wrapper) wrapper.classList.remove("editing", "transitioning");
+            if (docContent) docContent.classList.remove("preview-blur");
             if (overlay) {
-                gsap.to(overlay, { opacity: 1, duration: 0.35, ease: "power2.out" });
+                overlay.classList.remove("active", "mode-ai-edit", "mode-revision-switch");
             }
-            if (scene) {
-                gsap.fromTo(scene, { scale: 0.88, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(1.7)" });
+            this.state = "IDLE";
+        };
+
+        if (window.gsap && overlay && overlay.classList.contains("active")) {
+            await new Promise(resolve => {
+                gsap.to(overlay, {
+                    opacity: 0,
+                    duration: 0.32,
+                    ease: "power2.inOut",
+                    onComplete: () => {
+                        cleanup();
+                        resolve();
+                    }
+                });
+            });
+        } else {
+            cleanup();
+        }
+    },
+
+    /**
+     * Executes a full managed transition with lifecycle, minimum duration,
+     * race-condition handling, and error rollback.
+     */
+    async run({ mode, label, minDuration, task, onRender, onRollback }) {
+        const reqId = this.startTransition(mode, label);
+        const startTime = performance.now();
+        const duration = minDuration || (mode === "revision-switch" ? this.DURATIONS.REVISION_SWITCH : this.DURATIONS.AI_EDIT);
+
+        try {
+            const result = await task(reqId);
+            if (reqId !== this.currentRequestId) {
+                return null;
             }
 
-            if (!gsapSparkleTimeline) {
-                gsapSparkleTimeline = gsap.timeline({ repeat: -1 });
-                if (largeSpark) {
-                    gsap.to(largeSpark, {
-                        rotation: "+=360",
-                        duration: 3.2,
-                        ease: "none",
-                        repeat: -1,
-                        transformOrigin: "50% 50%"
-                    });
-                    gsap.to(largeSpark, {
-                        scale: 1.12,
-                        duration: 1.4,
-                        ease: "sine.inOut",
-                        repeat: -1,
-                        yoyo: true
-                    });
+            await this.completeTransition(reqId, startTime, duration, () => {
+                if (typeof onRender === "function") {
+                    onRender(result);
                 }
-                if (orbitTrack) {
-                    gsap.to(orbitTrack, {
-                        rotation: "+=360",
-                        duration: 2.2,
-                        ease: "none",
-                        repeat: -1,
-                        transformOrigin: "50% 50%"
-                    });
+            });
+
+            return result;
+        } catch (err) {
+            if (reqId === this.currentRequestId) {
+                if (typeof onRollback === "function") {
+                    try { onRollback(err); } catch (_) {}
                 }
-                if (smallSpark) {
-                    gsap.to(smallSpark, {
-                        scale: 1.25,
-                        opacity: 1,
-                        duration: 0.9,
-                        ease: "sine.inOut",
-                        repeat: -1,
-                        yoyo: true
-                    });
-                }
+                await this.endTransition(reqId);
             }
-        } catch (e) {
-            console.warn("GSAP animation fallback active:", e);
+            throw err;
         }
     }
+};
 
-    if (docEditingTimeout) clearTimeout(docEditingTimeout);
-    // Guarantee overlay is never stuck blurred even if an unexpected network error occurs
-    docEditingTimeout = setTimeout(() => {
-        hideDocEditingAnimation();
-    }, 12000);
+function startGsapSparkles() {
+    if (!window.gsap) return;
+    const largeSpark = document.querySelector(".doc-sparkle-large");
+    const orbitTrack = document.querySelector(".doc-sparkle-orbit-track");
+    const smallSpark = document.querySelector(".doc-sparkle-small");
+
+    if (!gsapSparkleTimeline) {
+        gsapSparkleTimeline = gsap.timeline({ repeat: -1 });
+        if (largeSpark) {
+            gsap.to(largeSpark, {
+                rotation: "+=360",
+                duration: 3.2,
+                ease: "none",
+                repeat: -1,
+                transformOrigin: "50% 50%"
+            });
+            gsap.to(largeSpark, {
+                scale: 1.12,
+                duration: 1.4,
+                ease: "sine.inOut",
+                repeat: -1,
+                yoyo: true
+            });
+        }
+        if (orbitTrack) {
+            gsap.to(orbitTrack, {
+                rotation: "+=360",
+                duration: 2.2,
+                ease: "none",
+                repeat: -1,
+                transformOrigin: "50% 50%"
+            });
+        }
+        if (smallSpark) {
+            gsap.to(smallSpark, {
+                scale: 1.25,
+                opacity: 1,
+                duration: 0.9,
+                ease: "sine.inOut",
+                repeat: -1,
+                yoyo: true
+            });
+        }
+    }
+}
+
+function showDocEditingAnimation(label = "Updating documentation...", mode = "ai-edit") {
+    return DocTransitionController.startTransition(mode, label);
 }
 
 function hideDocEditingAnimation() {
-    if (docEditingTimeout) {
-        clearTimeout(docEditingTimeout);
-        docEditingTimeout = null;
-    }
-    const overlay = document.getElementById("docEditingOverlay");
-    const wrapper = document.getElementById("docContentWrapper");
-
-    if (window.gsap && overlay && overlay.classList.contains("active")) {
-        gsap.to(overlay, {
-            opacity: 0,
-            duration: 0.3,
-            ease: "power2.inOut",
-            onComplete: () => {
-                if (wrapper) wrapper.classList.remove("editing");
-                if (overlay) overlay.classList.remove("active");
-            }
-        });
-    } else {
-        if (wrapper) wrapper.classList.remove("editing");
-        if (overlay) overlay.classList.remove("active");
-    }
+    return DocTransitionController.endTransition(DocTransitionController.currentRequestId);
 }
 
 function resolveFontFamily(fontStr) {
@@ -522,42 +684,54 @@ function renderRevisionHistory(revisions) {
 
 async function selectRevision(revisionId) {
     if (!workspaceState) return;
-    let rev = (workspaceState.revisions || []).find(r => r.id === revisionId);
-    const verNumber = rev ? rev.version_number : "";
+    const targetRev = (workspaceState.revisions || []).find(r => r.id === revisionId);
+    const verNumber = targetRev ? targetRev.version_number : "";
     const switchLabel = verNumber ? ("Switching to V" + verNumber + "...") : "Switching revision...";
-    showDocEditingAnimation(switchLabel);
+
+    const prevRevisionId = viewingRevisionId;
+    const prevMarkdown = currentMarkdown;
 
     try {
-        // If content not yet loaded in cache, fetch it from backend API
-        if (!rev || !rev.content) {
-            try {
-                rev = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
-                const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
-                if (existing && rev?.content) {
-                    existing.content = rev.content;
+        await DocTransitionController.run({
+            mode: "revision-switch",
+            label: switchLabel,
+            minDuration: DocTransitionController.DURATIONS.REVISION_SWITCH, // 600ms (within 400–700ms)
+            task: async () => {
+                let rev = (workspaceState.revisions || []).find(r => r.id === revisionId);
+                if (!rev || !rev.content) {
+                    const fetched = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
+                    const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
+                    if (existing && fetched?.content) {
+                        existing.content = fetched.content;
+                        rev = existing;
+                    } else {
+                        rev = fetched;
+                    }
                 }
-            } catch (err) {
+                return rev;
+            },
+            onRender: (rev) => {
+                if (!rev || !rev.content) return;
+                viewingRevisionId = rev.id;
+                currentMarkdown = rev.content;
+                renderDocumentation(rev.content);
+
+                const currentLabel = document.getElementById("currentRevisionLabel");
+                if (currentLabel) currentLabel.textContent = "V" + rev.version_number;
+                const exportLabel = document.getElementById("exportRevisionLabel");
+                if (exportLabel) exportLabel.textContent = "V" + rev.version_number;
+
+                renderRevisionHistory(workspaceState.revisions);
+            },
+            onRollback: (err) => {
+                viewingRevisionId = prevRevisionId;
+                currentMarkdown = prevMarkdown;
+                renderDocumentation(prevMarkdown);
                 showToast("Failed to switch revision: " + err.message, "error");
-                return;
             }
-        }
-
-        if (!rev || !rev.content) return;
-
-        viewingRevisionId = rev.id;
-        currentMarkdown = rev.content;
-        renderDocumentation(rev.content);
-
-        const currentLabel = document.getElementById("currentRevisionLabel");
-        if (currentLabel) currentLabel.textContent = "V" + rev.version_number;
-        const exportLabel = document.getElementById("exportRevisionLabel");
-        if (exportLabel) exportLabel.textContent = "V" + rev.version_number;
-
-        renderRevisionHistory(workspaceState.revisions);
-    } finally {
-        setTimeout(() => {
-            hideDocEditingAnimation();
-        }, 160);
+        });
+    } catch (_) {
+        // Handled
     }
 }
 
@@ -651,7 +825,45 @@ async function sendChat() {
     ].includes(cleanLower) || cleanLower.startsWith("yes ") || cleanLower.startsWith("apply "));
 
     if (isConfirmation) {
-        showDocEditingAnimation("Updating documentation...");
+        try {
+            await DocTransitionController.run({
+                mode: "ai-edit",
+                label: "AI is updating documentation...",
+                minDuration: DocTransitionController.DURATIONS.AI_EDIT,
+                task: async () => {
+                    await apiRequest("/api/projects/" + currentProjectId + "/chat", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ message })
+                    });
+                    return await apiRequest("/api/projects/" + currentProjectId + "/workspace");
+                },
+                onRender: (newWorkspace) => {
+                    workspaceState = newWorkspace;
+                    viewingRevisionId = newWorkspace.current_revision_id;
+                    currentMarkdown = newWorkspace.current_documentation;
+                    renderDocumentation(currentMarkdown);
+                    renderRevisionHistory(newWorkspace.revisions);
+                    renderChatMessages(newWorkspace.messages);
+                    renderExportLibrary(newWorkspace);
+                    updateRevisionButtons(newWorkspace);
+                },
+                onRollback: (err) => {
+                    input.value = message;
+                    appendChatError("I couldn't complete that response: " + err.message);
+                    showToast(err.message, "error");
+                }
+            });
+        } catch (_) {
+            // Handled in onRollback
+        } finally {
+            isChatSubmitting = false;
+            button.disabled = false;
+            input.disabled = false;
+            if (thinking) thinking.hidden = true;
+            input.focus();
+        }
+        return;
     }
 
     try {
@@ -666,7 +878,6 @@ async function sendChat() {
         appendChatError("I couldn't complete that response: " + err.message);
         showToast(err.message, "error");
     } finally {
-        hideDocEditingAnimation();
         isChatSubmitting = false;
         button.disabled = false;
         input.disabled = false;
@@ -720,62 +931,127 @@ function previewProposal(messageId) {
 
 async function applyProposal(messageId) {
     if (!confirm("Apply this documentation change? A new revision will be created, and the previous revision will remain available for Undo.")) return;
-    showDocEditingAnimation("Updating documentation...");
     try {
-        await apiRequest("/api/projects/" + currentProjectId + "/chat/apply", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message_id: messageId })
+        await DocTransitionController.run({
+            mode: "ai-edit",
+            label: "Applying AI documentation modifications...",
+            minDuration: DocTransitionController.DURATIONS.AI_EDIT,
+            task: async () => {
+                await apiRequest("/api/projects/" + currentProjectId + "/chat/apply", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ message_id: messageId })
+                });
+                return await apiRequest("/api/projects/" + currentProjectId + "/workspace");
+            },
+            onRender: (newWorkspace) => {
+                workspaceState = newWorkspace;
+                viewingRevisionId = newWorkspace.current_revision_id;
+                currentMarkdown = newWorkspace.current_documentation;
+                renderDocumentation(currentMarkdown);
+                renderRevisionHistory(newWorkspace.revisions);
+                renderChatMessages(newWorkspace.messages);
+                renderExportLibrary(newWorkspace);
+                updateRevisionButtons(newWorkspace);
+                showToast("Change applied successfully.");
+            },
+            onRollback: (err) => {
+                showToast(err.message, "error");
+            }
         });
-        showToast("Change applied successfully.");
-        await loadWorkspace();
-    } catch (err) {
-        showToast(err.message, "error");
-    } finally {
-        hideDocEditingAnimation();
+    } catch (_) {
+        // Handled
     }
 }
 
 async function undoChange() {
-    showDocEditingAnimation("Undoing last change...");
     try {
-        const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/undo", { method: "POST" });
-        showToast(response.message);
-        await loadWorkspace();
-    } catch (err) {
-        showToast(err.message, "error");
-    } finally {
-        hideDocEditingAnimation();
-    }
+        await DocTransitionController.run({
+            mode: "revision-switch",
+            label: "Undoing last change...",
+            minDuration: 800,
+            task: async () => {
+                const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/undo", { method: "POST" });
+                const ws = await apiRequest("/api/projects/" + currentProjectId + "/workspace");
+                return { response, ws };
+            },
+            onRender: ({ response, ws }) => {
+                workspaceState = ws;
+                viewingRevisionId = ws.current_revision_id;
+                currentMarkdown = ws.current_documentation;
+                renderDocumentation(currentMarkdown);
+                renderRevisionHistory(ws.revisions);
+                renderChatMessages(ws.messages);
+                renderExportLibrary(ws);
+                updateRevisionButtons(ws);
+                showToast(response.message);
+            },
+            onRollback: (err) => {
+                showToast(err.message, "error");
+            }
+        });
+    } catch (_) {}
 }
 
 async function redoChange() {
-    showDocEditingAnimation("Redoing documentation change...");
     try {
-        const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/redo", { method: "POST" });
-        showToast(response.message);
-        await loadWorkspace();
-    } catch (err) {
-        showToast(err.message, "error");
-    } finally {
-        hideDocEditingAnimation();
-    }
+        await DocTransitionController.run({
+            mode: "revision-switch",
+            label: "Redoing documentation change...",
+            minDuration: 800,
+            task: async () => {
+                const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/redo", { method: "POST" });
+                const ws = await apiRequest("/api/projects/" + currentProjectId + "/workspace");
+                return { response, ws };
+            },
+            onRender: ({ response, ws }) => {
+                workspaceState = ws;
+                viewingRevisionId = ws.current_revision_id;
+                currentMarkdown = ws.current_documentation;
+                renderDocumentation(currentMarkdown);
+                renderRevisionHistory(ws.revisions);
+                renderChatMessages(ws.messages);
+                renderExportLibrary(ws);
+                updateRevisionButtons(ws);
+                showToast(response.message);
+            },
+            onRollback: (err) => {
+                showToast(err.message, "error");
+            }
+        });
+    } catch (_) {}
 }
 
 async function restoreRevision(revisionId) {
     const selected = (workspaceState?.revisions || []).find(item => item.id === revisionId);
     const versionLabel = selected?.version_number || revisionId;
     if (!confirm("Restore revision V" + versionLabel + "? The current revision will remain in history.")) return;
-    showDocEditingAnimation("Restoring revision V" + versionLabel + "...");
     try {
-        const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/restore/" + revisionId, { method: "POST" });
-        showToast(response.message);
-        await loadWorkspace();
-    } catch (err) {
-        showToast(err.message, "error");
-    } finally {
-        hideDocEditingAnimation();
-    }
+        await DocTransitionController.run({
+            mode: "ai-edit",
+            label: "Restoring revision V" + versionLabel + "...",
+            minDuration: 1800,
+            task: async () => {
+                const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/restore/" + revisionId, { method: "POST" });
+                const ws = await apiRequest("/api/projects/" + currentProjectId + "/workspace");
+                return { response, ws };
+            },
+            onRender: ({ response, ws }) => {
+                workspaceState = ws;
+                viewingRevisionId = ws.current_revision_id;
+                currentMarkdown = ws.current_documentation;
+                renderDocumentation(currentMarkdown);
+                renderRevisionHistory(ws.revisions);
+                renderChatMessages(ws.messages);
+                renderExportLibrary(ws);
+                updateRevisionButtons(ws);
+                showToast(response.message);
+            },
+            onRollback: (err) => {
+                showToast(err.message, "error");
+            }
+        });
+    } catch (_) {}
 }
 
 function updateRevisionButtons(workspace) {

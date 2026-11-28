@@ -789,6 +789,49 @@ def test_direct_json_and_text_upload(monkeypatch):
         assert resp_txt.json()["file_count"] == 1
 
 
+def test_centralized_transition_controller_and_blur_contracts():
+    from pathlib import Path
+    import re
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    html = (root / "frontend" / "documentation.html").read_text(encoding="utf-8")
+    js = (root / "frontend" / "js" / "documentation.js").read_text(encoding="utf-8")
+
+    # 1. Centralized Transition Controller and Lifecycle States
+    assert "DocTransitionController" in js
+    assert "TRANSITION_START" in js
+    assert "LOADING_OR_EDITING" in js
+    assert "CONTENT_READY" in js
+    assert "TRANSITION_COMPLETE" in js
+
+    # 2. Visual duration contracts
+    # AI Editing duration must be 2000–3000ms
+    ai_duration_match = re.search(r"AI_EDIT:\s*(\d+)", js)
+    assert ai_duration_match is not None
+    ai_duration = int(ai_duration_match.group(1))
+    assert 2000 <= ai_duration <= 3000
+
+    # Revision switching duration must be 400–700ms
+    rev_duration_match = re.search(r"REVISION_SWITCH:\s*(\d+)", js)
+    assert rev_duration_match is not None
+    rev_duration = int(rev_duration_match.group(1))
+    assert 400 <= rev_duration <= 700
+
+    # 3. Visual blur styling contracts
+    assert "preview-blur" in css
+    assert "filter: blur(12px" in css or "filter: blur(" in css
+    assert "doc-revision-switch-indicator" in html
+    assert "mode-revision-switch" in css
+    assert "mode-ai-edit" in css
+
+    # 4. Centralized integration in revision switching and chat proposals
+    assert "DocTransitionController.run" in js
+    assert 'mode: "revision-switch"' in js
+    assert 'mode: "ai-edit"' in js
+
+
+
 
 
 

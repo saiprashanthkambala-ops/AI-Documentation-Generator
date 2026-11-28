@@ -606,10 +606,14 @@ body[data-theme="dark"] .btn-close {
     min-width: 0;
 }
 
-.doc-content-wrapper.editing #docContent {
-    filter: blur(8px);
-    transition: filter 0.3s ease;
-    pointer-events: none;
+.doc-content-wrapper.editing #docContent,
+.doc-content-wrapper.transitioning #docContent,
+#docContent.preview-blur {
+    filter: blur(12px) saturate(120%) !important;
+    opacity: 0.75 !important;
+    transform: scale(0.995);
+    pointer-events: none !important;
+    user-select: none !important;
 }
 
 .doc-preview {
@@ -624,6 +628,7 @@ body[data-theme="dark"] .btn-close {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     font-family: var(--doc-font-family, Arial, Helvetica, sans-serif);
+    transition: filter 0.32s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.32s ease, transform 0.32s ease;
 }
 
 .doc-preview,
@@ -732,6 +737,46 @@ body[data-theme="dark"] .doc-editing-sparkle-scene {
     background: rgba(30, 41, 59, 0.55);
     border: 1px solid rgba(255, 255, 255, 0.15);
     box-shadow: 0 20px 48px rgba(0, 0, 0, 0.32);
+}
+
+.doc-revision-switch-indicator {
+    display: none;
+    align-items: center;
+    gap: 0.65rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--primary-soft, #6366f1);
+    letter-spacing: 0.02em;
+}
+
+.doc-editing-overlay.mode-revision-switch .doc-sparkle-center-wrap {
+    display: none;
+}
+
+.doc-editing-overlay.mode-revision-switch .doc-editing-subtle-label {
+    display: none;
+}
+
+.doc-editing-overlay.mode-revision-switch .doc-revision-switch-indicator {
+    display: inline-flex;
+}
+
+.doc-editing-overlay.mode-revision-switch .doc-editing-sparkle-scene {
+    padding: 0.9rem 1.6rem;
+    border-radius: 999px;
+    max-width: 320px;
+}
+
+.doc-editing-overlay.mode-ai-edit .doc-revision-switch-indicator {
+    display: none;
+}
+
+.doc-editing-overlay.mode-ai-edit .doc-sparkle-center-wrap {
+    display: flex;
+}
+
+.doc-editing-overlay.mode-ai-edit .doc-editing-subtle-label {
+    display: block;
 }
 
 .doc-editing-sparkle-center,
