@@ -31,9 +31,12 @@ function setupUploadZone() {
     });
 }
 
+const ALLOWED_UPLOAD_EXTS = [".zip", ".json", ".txt", ".md", ".py", ".js", ".ts", ".html", ".css", ".csv", ".yaml", ".yml"];
+
 function selectFile(file) {
-    if (!file.name.toLowerCase().endsWith(".zip")) {
-        showToast("Please select a .zip file", "error");
+    const ext = file.name.substring(file.name.lastIndexOf(".")).toLowerCase();
+    if (!ALLOWED_UPLOAD_EXTS.includes(ext)) {
+        showToast("Please select a .zip, .json, or source file", "error");
         return;
     }
     if (file.size > MAX_ZIP_SIZE_BYTES) {

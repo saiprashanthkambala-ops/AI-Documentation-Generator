@@ -97,7 +97,37 @@ const THEME_PRESET_MAP = {
     }
 };
 
+let lenisInstance = null;
+let gsapSparkleTimeline = null;
+
+function initLenisScroll() {
+    if (typeof Lenis !== "undefined") {
+        try {
+            lenisInstance = new Lenis({
+                duration: 1.0,
+                easing: (t) => Math.min(1, 1.001 - Math.pow(2, -10 * t)),
+                orientation: "vertical",
+                gestureOrientation: "vertical",
+                smoothWheel: true,
+                wheelMultiplier: 1.0,
+                touchMultiplier: 2.0,
+            });
+
+            function raf(time) {
+                if (lenisInstance) {
+                    lenisInstance.raf(time);
+                }
+                requestAnimationFrame(raf);
+            }
+            requestAnimationFrame(raf);
+        } catch (e) {
+            console.warn("Lenis initialization skipped:", e);
+        }
+    }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
+    initLenisScroll();
     checkGeminiStatus();
     currentProjectId = getQueryParam("id");
     revisionModal = new bootstrap.Modal(document.getElementById("revisionPreviewModal"));
@@ -170,6 +200,64 @@ function showDocEditingAnimation(label = "Updating documentation...") {
     if (wrapper) wrapper.classList.add("editing");
     if (overlay) overlay.classList.add("active");
 
+    // GSAP hardware-accelerated animations if loaded
+    if (window.gsap) {
+        try {
+            const largeSpark = document.querySelector(".doc-sparkle-large");
+            const orbitTrack = document.querySelector(".doc-sparkle-orbit-track");
+            const smallSpark = document.querySelector(".doc-sparkle-small");
+            const scene = document.querySelector(".doc-editing-sparkle-scene");
+
+            if (overlay) {
+                gsap.to(overlay, { opacity: 1, duration: 0.35, ease: "power2.out" });
+            }
+            if (scene) {
+                gsap.fromTo(scene, { scale: 0.88, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.4, ease: "back.out(1.7)" });
+            }
+
+            if (!gsapSparkleTimeline) {
+                gsapSparkleTimeline = gsap.timeline({ repeat: -1 });
+                if (largeSpark) {
+                    gsap.to(largeSpark, {
+                        rotation: "+=360",
+                        duration: 3.2,
+                        ease: "none",
+                        repeat: -1,
+                        transformOrigin: "50% 50%"
+                    });
+                    gsap.to(largeSpark, {
+                        scale: 1.12,
+                        duration: 1.4,
+                        ease: "sine.inOut",
+                        repeat: -1,
+                        yoyo: true
+                    });
+                }
+                if (orbitTrack) {
+                    gsap.to(orbitTrack, {
+                        rotation: "+=360",
+                        duration: 2.2,
+                        ease: "none",
+                        repeat: -1,
+                        transformOrigin: "50% 50%"
+                    });
+                }
+                if (smallSpark) {
+                    gsap.to(smallSpark, {
+                        scale: 1.25,
+                        opacity: 1,
+                        duration: 0.9,
+                        ease: "sine.inOut",
+                        repeat: -1,
+                        yoyo: true
+                    });
+                }
+            }
+        } catch (e) {
+            console.warn("GSAP animation fallback active:", e);
+        }
+    }
+
     if (docEditingTimeout) clearTimeout(docEditingTimeout);
     // Guarantee overlay is never stuck blurred even if an unexpected network error occurs
     docEditingTimeout = setTimeout(() => {
@@ -184,8 +272,21 @@ function hideDocEditingAnimation() {
     }
     const overlay = document.getElementById("docEditingOverlay");
     const wrapper = document.getElementById("docContentWrapper");
-    if (wrapper) wrapper.classList.remove("editing");
-    if (overlay) overlay.classList.remove("active");
+
+    if (window.gsap && overlay && overlay.classList.contains("active")) {
+        gsap.to(overlay, {
+            opacity: 0,
+            duration: 0.3,
+            ease: "power2.inOut",
+            onComplete: () => {
+                if (wrapper) wrapper.classList.remove("editing");
+                if (overlay) overlay.classList.remove("active");
+            }
+        });
+    } else {
+        if (wrapper) wrapper.classList.remove("editing");
+        if (overlay) overlay.classList.remove("active");
+    }
 }
 
 function resolveFontFamily(fontStr) {
@@ -422,37 +523,42 @@ function renderRevisionHistory(revisions) {
 async function selectRevision(revisionId) {
     if (!workspaceState) return;
     let rev = (workspaceState.revisions || []).find(r => r.id === revisionId);
+    const verNumber = rev ? rev.version_number : "";
+    const switchLabel = verNumber ? ("Switching to V" + verNumber + "...") : "Switching revision...";
+    showDocEditingAnimation(switchLabel);
 
-    // If content not yet loaded in cache, show subtle loading state and fetch it
-    if (!rev || !rev.content) {
-        const el = document.getElementById("docContent");
-        if (el) {
-            el.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary mb-2" role="status"></div><div class="text-muted small">Loading revision snapshot...</div></div>';
-        }
-        try {
-            rev = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
-            const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
-            if (existing && rev?.content) {
-                existing.content = rev.content;
+    try {
+        // If content not yet loaded in cache, fetch it from backend API
+        if (!rev || !rev.content) {
+            try {
+                rev = await apiRequest("/api/projects/" + currentProjectId + "/revisions/" + revisionId);
+                const existing = (workspaceState.revisions || []).find(r => r.id === revisionId);
+                if (existing && rev?.content) {
+                    existing.content = rev.content;
+                }
+            } catch (err) {
+                showToast("Failed to switch revision: " + err.message, "error");
+                return;
             }
-        } catch (err) {
-            showToast("Failed to switch revision: " + err.message, "error");
-            return;
         }
+
+        if (!rev || !rev.content) return;
+
+        viewingRevisionId = rev.id;
+        currentMarkdown = rev.content;
+        renderDocumentation(rev.content);
+
+        const currentLabel = document.getElementById("currentRevisionLabel");
+        if (currentLabel) currentLabel.textContent = "V" + rev.version_number;
+        const exportLabel = document.getElementById("exportRevisionLabel");
+        if (exportLabel) exportLabel.textContent = "V" + rev.version_number;
+
+        renderRevisionHistory(workspaceState.revisions);
+    } finally {
+        setTimeout(() => {
+            hideDocEditingAnimation();
+        }, 160);
     }
-
-    if (!rev || !rev.content) return;
-
-    viewingRevisionId = rev.id;
-    currentMarkdown = rev.content;
-    renderDocumentation(rev.content);
-
-    const currentLabel = document.getElementById("currentRevisionLabel");
-    if (currentLabel) currentLabel.textContent = "V" + rev.version_number;
-    const exportLabel = document.getElementById("exportRevisionLabel");
-    if (exportLabel) exportLabel.textContent = "V" + rev.version_number;
-
-    renderRevisionHistory(workspaceState.revisions);
 }
 
 function renderChatMessages(messages) {
@@ -631,22 +737,28 @@ async function applyProposal(messageId) {
 }
 
 async function undoChange() {
+    showDocEditingAnimation("Undoing last change...");
     try {
         const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/undo", { method: "POST" });
         showToast(response.message);
         await loadWorkspace();
     } catch (err) {
         showToast(err.message, "error");
+    } finally {
+        hideDocEditingAnimation();
     }
 }
 
 async function redoChange() {
+    showDocEditingAnimation("Redoing documentation change...");
     try {
         const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/redo", { method: "POST" });
         showToast(response.message);
         await loadWorkspace();
     } catch (err) {
         showToast(err.message, "error");
+    } finally {
+        hideDocEditingAnimation();
     }
 }
 
@@ -654,12 +766,15 @@ async function restoreRevision(revisionId) {
     const selected = (workspaceState?.revisions || []).find(item => item.id === revisionId);
     const versionLabel = selected?.version_number || revisionId;
     if (!confirm("Restore revision V" + versionLabel + "? The current revision will remain in history.")) return;
+    showDocEditingAnimation("Restoring revision V" + versionLabel + "...");
     try {
         const response = await apiRequest("/api/projects/" + currentProjectId + "/chat/restore/" + revisionId, { method: "POST" });
         showToast(response.message);
         await loadWorkspace();
     } catch (err) {
         showToast(err.message, "error");
+    } finally {
+        hideDocEditingAnimation();
     }
 }
 

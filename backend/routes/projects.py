@@ -99,10 +99,18 @@ async def upload_project(
     if not name.strip():
         raise HTTPException(status_code=400, detail="Project name is required")
 
-    if not zip_file.filename or not zip_file.filename.lower().endswith(".zip"):
+    filename = zip_file.filename or ""
+    lower_filename = filename.lower()
+    valid_direct_exts = (
+        ".json", ".txt", ".md", ".py", ".js", ".ts", ".html", ".css", ".csv", ".yaml", ".yml"
+    )
+    is_zip = lower_filename.endswith(".zip")
+    is_direct = any(lower_filename.endswith(ext) for ext in valid_direct_exts)
+
+    if not (is_zip or is_direct):
         raise HTTPException(status_code=400, detail="Please upload a .zip file")
 
-    # Save ZIP temporarily
+    # Save project record
     project = Project(name=name.strip(), status="uploaded")
     db.add(project)
     db.commit()
@@ -114,19 +122,40 @@ async def upload_project(
 
     try:
         content = await zip_file.read()
-        with open(zip_path, "wb") as f:
-            f.write(content)
-
-        # Validate ZIP
-        valid, error_msg = validate_zip(str(zip_path), len(content))
-        if not valid:
-            db.delete(project)
-            db.commit()
-            raise HTTPException(status_code=400, detail=error_msg)
-
-        # Extract files
         extract_dir = project_dir / "source"
-        file_count, file_list = extract_zip(str(zip_path), str(extract_dir))
+
+        if is_zip:
+            with open(zip_path, "wb") as f:
+                f.write(content)
+
+            # Validate ZIP
+            valid, error_msg = validate_zip(str(zip_path), len(content))
+            if not valid:
+                db.delete(project)
+                db.commit()
+                raise HTTPException(status_code=400, detail=error_msg)
+
+            # Extract files
+            file_count, file_list = extract_zip(str(zip_path), str(extract_dir))
+        else:
+            # Direct single-file upload (JSON, TXT, MD, source code)
+            limit_bytes = settings.MAX_ZIP_SIZE_MB * 1024 * 1024
+            if len(content) > limit_bytes:
+                db.delete(project)
+                db.commit()
+                raise HTTPException(status_code=400, detail=f"ZIP exceeds {settings.MAX_ZIP_SIZE_MB}MB limit")
+
+            extract_dir.mkdir(parents=True, exist_ok=True)
+            safe_name = Path(filename).name or "document.txt"
+            direct_file = extract_dir / safe_name
+            direct_file.write_bytes(content)
+
+            import zipfile
+            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(direct_file, arcname=safe_name)
+
+            file_count = 1
+            file_list = [safe_name]
 
         if file_count == 0:
             shutil.rmtree(project_dir, ignore_errors=True)
@@ -173,12 +202,32 @@ async def upload_project(
 async def upload_project_version(project_id:int, zip_file:UploadFile=File(...), db:Session=Depends(get_db)):
     project=db.query(Project).filter_by(id=project_id).first()
     if not project: raise HTTPException(404,'Project not found')
-    if not zip_file.filename or not zip_file.filename.lower().endswith('.zip'): raise HTTPException(400,'Please upload a .zip file')
+    filename = zip_file.filename or ''
+    lower_name = filename.lower()
+    valid_direct_exts = ('.json', '.txt', '.md', '.py', '.js', '.ts', '.html', '.css', '.csv', '.yaml', '.yml')
+    is_zip = lower_name.endswith('.zip')
+    is_direct = any(lower_name.endswith(ext) for ext in valid_direct_exts)
+    if not (is_zip or is_direct): raise HTTPException(400,'Please upload a .zip file')
     base=settings.UPLOADS_DIR/f'project_{project_id}'; version_no=db.query(ProjectVersion).filter_by(project_id=project_id).count()+1; work=base/f'version_{version_no}'; work.mkdir(parents=True,exist_ok=True); path=work/'upload.zip'
     try:
-        data=await zip_file.read(); path.write_bytes(data); valid,error=validate_zip(str(path),len(data))
-        if not valid: raise HTTPException(400,error)
-        source=work/'source'; count,files=extract_zip(str(path),str(source))
+        data=await zip_file.read()
+        source=work/'source'
+        if is_zip:
+            path.write_bytes(data)
+            valid,error=validate_zip(str(path),len(data))
+            if not valid: raise HTTPException(400,error)
+            count,files=extract_zip(str(path),str(source))
+        else:
+            if len(data) > settings.MAX_ZIP_SIZE_MB * 1024 * 1024:
+                raise HTTPException(400, f'ZIP exceeds {settings.MAX_ZIP_SIZE_MB}MB limit')
+            source.mkdir(parents=True, exist_ok=True)
+            safe_name = Path(filename).name or 'document.txt'
+            (source / safe_name).write_bytes(data)
+            import zipfile
+            with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as zf:
+                zf.write(source / safe_name, arcname=safe_name)
+            count = 1
+            files = [safe_name]
         if not count: raise HTTPException(400,'No supported source files found.')
         current=manifest(str(source)); snap=__import__('hashlib').sha256(json.dumps(current,sort_keys=True).encode()).hexdigest(); previous=db.query(ProjectVersion).filter_by(project_id=project_id).order_by(ProjectVersion.created_at.desc()).first()
         v=ProjectVersion(project_id=project_id,manifest=json.dumps(current),snapshot_hash=snap); db.add(v); db.commit(); db.refresh(v)

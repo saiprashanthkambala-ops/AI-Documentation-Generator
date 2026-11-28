@@ -681,11 +681,14 @@ body[data-theme="dark"] .btn-close {
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    justify-content: flex-start;
+    padding-top: 10vh;
+    backdrop-filter: blur(14px) saturate(180%);
+    -webkit-backdrop-filter: blur(14px) saturate(180%);
     background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.50);
     border-radius: 20px;
+    box-shadow: inset 0 0 32px rgba(99, 102, 241, 0.08);
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.35s ease, visibility 0.35s ease;
@@ -693,7 +696,9 @@ body[data-theme="dark"] .btn-close {
 }
 
 body[data-theme="dark"] .doc-editing-overlay {
-    background: rgba(15, 20, 34, 0.76);
+    background: rgba(15, 23, 42, 0.76);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow: inset 0 0 32px rgba(99, 102, 241, 0.14);
 }
 
 .doc-editing-overlay.active {
@@ -703,6 +708,8 @@ body[data-theme="dark"] .doc-editing-overlay {
 }
 
 .doc-editing-sparkle-scene {
+    position: sticky;
+    top: 35vh;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -710,6 +717,21 @@ body[data-theme="dark"] .doc-editing-overlay {
     text-align: center;
     pointer-events: none;
     user-select: none;
+    padding: 1.5rem 1.8rem;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    max-width: 280px;
+    z-index: 10;
+}
+
+body[data-theme="dark"] .doc-editing-sparkle-scene {
+    background: rgba(30, 41, 59, 0.55);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.32);
 }
 
 .doc-editing-sparkle-center,
@@ -723,10 +745,12 @@ body[data-theme="dark"] .doc-editing-overlay {
 }
 
 .doc-sparkle-large {
-    width: 44px;
-    height: 44px;
-    color: #5b7cfa;
-    filter: drop-shadow(0 0 14px rgba(91, 124, 250, 0.65));
+    width: 38px;
+    height: 38px;
+    max-width: 38px;
+    max-height: 38px;
+    color: #6366f1;
+    filter: drop-shadow(0 0 16px rgba(99, 102, 241, 0.75));
     animation: docLargeSparkleRotate 3.2s linear infinite;
     transform-origin: center;
     z-index: 2;
@@ -735,33 +759,35 @@ body[data-theme="dark"] .doc-editing-overlay {
 .doc-sparkle-orbit-track {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
+    width: 90px;
+    height: 90px;
     animation: docSmallSparkleOrbit 2.4s linear infinite;
-    transform-origin: center;
+    transform-origin: center center;
     pointer-events: none;
     z-index: 3;
 }
 
 .doc-sparkle-small {
     position: absolute;
-    top: 2px;
+    top: 6px;
     left: 50%;
     transform: translateX(-50%);
-    width: 18px;
-    height: 18px;
-    color: #78b7ff;
-    filter: drop-shadow(0 0 8px rgba(120, 183, 255, 0.85));
+    width: 16px;
+    height: 16px;
+    max-width: 16px;
+    max-height: 16px;
+    color: #60a5fa;
+    filter: drop-shadow(0 0 10px rgba(96, 165, 250, 0.9));
     animation: docSmallSparkleTwinkle 1.2s ease-in-out infinite alternate;
 }
 
 .doc-editing-subtle-label {
     margin-top: 1rem;
-    font-size: 0.88rem;
-    font-weight: 500;
-    color: var(--primary, #5b7cfa);
+    font-size: 0.9rem;
+    font-weight: 600;
+    color: var(--primary-soft, #6366f1);
     letter-spacing: 0.02em;
-    opacity: 0.92;
+    opacity: 0.95;
 }
 
 @keyframes docLargeSparkleRotate {

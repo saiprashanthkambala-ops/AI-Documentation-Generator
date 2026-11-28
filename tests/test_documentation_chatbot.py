@@ -717,5 +717,78 @@ def test_preview_synchronization_and_revision_persistence(tmp_path):
         app.dependency_overrides.clear()
 
 
+def test_ui_contract_has_gsap_lenis_and_bounded_dual_sparkles():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    css = (root / "frontend" / "css" / "style.css").read_text(encoding="utf-8")
+    html = (root / "frontend" / "documentation.html").read_text(encoding="utf-8")
+    js = (root / "frontend" / "js" / "documentation.js").read_text(encoding="utf-8")
+
+    # GSAP and Lenis libraries included in documentation workspace
+    assert "lenis.css" in html
+    assert "gsap.min.js" in html
+    assert "lenis.min.js" in html
+    assert "initLenisScroll" in js
+    assert "gsapSparkleTimeline" in js
+
+    # Bounded SVGs preventing oversized white diamond regression
+    assert 'width="38"' in html
+    assert 'width="16"' in html
+    assert "primarySparkGrad" in html
+    assert "orbitSparkGrad" in html
+
+    # Sticky viewport centering and frosted glass overlay in CSS
+    assert "position: sticky" in css
+    assert "top: 35vh" in css
+    assert "backdrop-filter: blur(14px)" in css
+
+    # Revision switching triggers animation
+    assert "Switching to V" in js or "Switching to " in js
+
+
+def test_direct_json_and_text_upload(monkeypatch):
+    import json
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.services import doc_generator
+
+    async def fake_generate(prompt, system="", **kwargs):
+        return "# Crime Analysis Document\n\nVerified project evidence for crime pattern analysis and automated documentation."
+
+    monkeypatch.setattr(doc_generator, "generate", fake_generate)
+
+    with TestClient(app) as client:
+        # 1. Direct JSON file upload
+        json_content = json.dumps({"project": "Crime Analysis", "dataset": "records_2026.csv", "classes": 10}).encode("utf-8")
+        resp = client.post(
+            "/api/upload",
+            data={"name": "Crime Analysis JSON"},
+            files={"zip_file": ("crime_analysis.json", json_content, "application/json")}
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["file_count"] == 1
+        assert "crime_analysis.json" in data["file_list"]
+        project_id = data["id"]
+
+        # 2. Document generation succeeds immediately
+        gen_resp = client.post(f"/api/projects/{project_id}/generate?doc_type=README")
+        assert gen_resp.status_code == 200
+        gen_data = gen_resp.json()
+        assert "Crime Analysis Document" in gen_data["generated_documentation"]
+
+        # 3. Direct TXT file upload
+        txt_content = b"Crime Analysis System specification and requirements overview.\nModule: Detection\nModule: Alerting\n"
+        resp_txt = client.post(
+            "/api/upload",
+            data={"name": "Crime Analysis Text Spec"},
+            files={"zip_file": ("spec.txt", txt_content, "text/plain")}
+        )
+        assert resp_txt.status_code == 200
+        assert resp_txt.json()["file_count"] == 1
+
+
+
 
 
